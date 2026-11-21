@@ -85,24 +85,7 @@ println("95% CI: $(round.(quantile(tes.ate, [0.025, 0.975]), digits=3))")
 |---------|--------|-------------|
 | `"blocked"` | ✅ **Reliable** | Default choice, stable |
 | `"dpm"` | ✅ **Reliable** | More flexible, research use |
-| `"marginal"` | ❌ **Unstable** | Avoid until Julia 1.6+ |
-
-## Common Issues & Solutions
-
-**Wrong ATE sign/magnitude:**
-- Check treatment coding (1=treated, 0=control)
-- Verify formula specifications
-- Try different sampler
-
-**High variance in results:**
-- Increase MCMC iterations (`M`)
-- Check for convergence issues
-- Consider different priors
-
-**Sampler errors:**
-- Use `"blocked"` instead of `"marginal"`
-- Check data format (no missing values)
-- Verify ktot matches model parameters
+| `"marginal"` | ⚠️ **Deprecated** | Do not use; to be replaced by the Design A sampler (`docs/implementation_plan.md`) |
 
 ## Testing
 
@@ -133,7 +116,6 @@ include("test/integration/test_hedonic_model.jl")
 │   ├── gibbsppd.jl
 │   ├── gibbsstate.jl
 │   ├── misc_functions.jl
-│   ├── parallel_ppd.jl
 │   ├── sampler_functions.jl.   # MCMC sampler helper functions (blocked, dpm work; marginal broken)
 │   └── simulation_utils.jl     # generate_hedonic_data(), setup_default_priors()
 └── test
