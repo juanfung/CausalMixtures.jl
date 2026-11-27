@@ -137,7 +137,7 @@ One commit. Update `InputParams`, `setup_default_priors`, the docstrings and REA
 
 **Deliverable:** report findings and recommend. Don't change defaults without approval.
 
-### Phase 4g: option D, a collapsed observed-data move (approved in principle)
+### Phase 4g: option D, a collapsed observed-data move (approved in principle) — stage 1 ✅ done 2026-11-27 (brief `docs/briefs/phase4g_brief.md`; Geweke `bench/geweke_4g_long.md`; smoke `bench/phase4g_smoke_output.md`; review clean). Stage 2 (mixing study, ~70 min) awaits approval.
 **Why:** mixing on mixture data is poor even with a strong instrument. R-hat > 1.1 in 42–93% of PATE/PATU replications in tier 1. The cause is the θ ↔ (d\*, y_miss) coupling.
 
 **The move,** per occupied cluster $j$:

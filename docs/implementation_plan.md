@@ -31,7 +31,7 @@ the companion review page.
 | 6b · Tier 1 | ✅ Done (1600 reps, `bench/phase6b.md`). C3 fails on mixture data at $R^2=0.95$; `:hier` fixes it. |
 | Task 0 | ✅ Done (2026-11-27, `942ecdb`): `sigma_scale = :hier` is the default for `marginal` and `gaussian` (`:fixed` for the others). Suite 2550/2550. |
 | 6c · Mixture PATT at n = 500 | ✅ Done (2026-11-27, `bench/phase6c.md`). Cause: the selection-intercept prior (sd 0.5, $\tau_d^2$ mean 0.25) shrinks cluster propensities, so too few treated go to the high-gain type. Hierarchical intercepts help (off is worse); widening only `sd_intercept_d` to 1 cuts PATT bias by 0.11–0.13 (coverage 0.75→0.94, 0.94→0.97), at some PATU mixing cost at $R^2=0.95$. No default changed; proposal: test with option D. |
-| 4g · Option D | Next: collapsed observed-data move (see `docs/COORDINATOR_HANDOFF.md` §7). |
+| 4g · Option D | ▶ Stage 1 done (2026-11-27, `991759b`–`9592a02`): `collapsed_move = :outcome / :all` (off by default) in `marginal` and `gaussian`. Geweke passes in 4 configurations (max \|z\| 1.65–3.52; the 3.52 is a σ23 statistic, also present with the move off); planted bugs B1/B4 fail (5–24), B2/B3 (no/Gibbs redraw) are invalid but only fail with 20 steps per sweep (5–21). Independent review: no issues. Smoke test (hedonic): effect ESS 2–2.8× for +25% time. Stage 2 (mixing study) awaits compute approval. |
 | 7 | Not started |
 
 ## 00 Ground rules for the coding session
