@@ -45,7 +45,8 @@ params = InputParams(
     scale_data=(true,true),    # Scale data
     verbose=true,              # Show progress
     model="blocked",           # ✅ RELIABLE (or "dpm")
-    # model="marginal"         # Design A (Phase 4a, in validation); slopes=:common or :cluster
+    # model="marginal"         # Design A (Phase 4a, in validation); slopes=:common or :cluster;
+    #                          # learns the Sigma scale by default (sigma_scale=:hier; :fixed for C3 as given)
     thin=1,                    # save (theta_j, n_j, alpha) every thin-th iteration
     latent_thin=0              # save latent data and labels every k-th iteration (0 = never)
 )
@@ -92,7 +93,7 @@ separated-units share.
 | Function | Purpose | Notes |
 |----------|---------|-------|
 | `generate_hedonic_data(n, seed)` | Simulate test data | Returns data object with true effects |
-| `setup_default_priors(raw_data)` | Default priors (C3, standardized scale) | or `setup_default_priors(kx, kz)`; the old `setup_default_priors(ktot)` is deprecated |
+| `setup_default_priors(raw_data)` | Default priors (C3, standardized scale; `marginal` and `gaussian` learn the Σ scale r by default) | or `setup_default_priors(kx, kz)`; the old `setup_default_priors(ktot)` is deprecated |
 | `dpm_init()` | Initialize sampler | Returns (state, input, output) |
 | `dpm!()` | Run MCMC sampler | Main sampling function |
 | `effects()` | Per-draw PATE, PATT, PATU (and SATT, SATU) | Original y scale; `effects_summary()` for credible intervals |

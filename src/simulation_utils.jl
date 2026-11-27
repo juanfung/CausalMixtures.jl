@@ -161,10 +161,16 @@ give the position of the intercept column in each equation (`nothing` if there i
 `InputParams(slopes = ...)`); both default to `:common`. It sets the outcome-slope default and is
 recorded in the priors so that `dpm_init` can warn about a mismatch.
 
+**Learned Sigma scale.** The `marginal` and `gaussian` samplers learn r by default
+(`InputParams(sigma_scale = :hier)`, Phase 6a′, the default since Phase 6b): r_k gets a
+Gamma(`r_shape` = 2, rate `r_rate` = 2/0.153) prior, mean 0.153, and the `r` set here is only
+the starting value. Under `InputParams(sigma_scale = :fixed)`, and in the other samplers, R is
+used as given. The learned scale needs a diagonal R.
+
 `r` may also be a pair `(r1, r0)`, giving R = diag(1/rho, r1, r0). With the `RawData` method,
-`r = :auto` sets them from the data (`auto_sigma_scale`, an empirical-Bayes option; the default
-stays the fixed C3 value): use it when the covariates explain most of the outcome variance, where
-the fixed r shrinks the selection covariances (Phase 5b). Pass `slopes = :cluster` for
+`r = :auto` sets them from the data (`auto_sigma_scale`, an empirical-Bayes option, meaningful
+with `sigma_scale = :fixed`): it addresses the case where the covariates explain most of the
+outcome variance and the fixed r shrinks the selection covariances (Phase 5b). Pass `slopes = :cluster` for
 per-cluster slopes (outcome slope sd 0.5), with `InputParams(slopes = :cluster)` for `marginal`.
 
 The calibration, its targets and the comparison with the other candidates are in

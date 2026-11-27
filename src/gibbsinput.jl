@@ -59,9 +59,11 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## a_j ~ N(m, diag(tau2)) with m and tau2 drawn every sweep (Phase 4d). `ridge_block` replaces the
 ## Sigma update of the marginal and gaussian samplers with the joint (outcome coefficients,
 ## sigma12, sigma13) draw and Omega = Var(y1, y0 | d*) (Phase 4f; off by default: valid, but no
-## mixing gain). `sigma_scale` (Phase 6a'): `:fixed` uses the priors' Sigma scale R (C3, or
-## setup_default_priors(raw; r = :auto)); `:hier` learns r = (r1, r0) of R = diag(1/rho, r1, r0)
-## with r_k ~ Gamma(`r_shape`, rate `r_rate`) (default mean 0.153, C3's value, shape 2).
+## mixing gain). `sigma_scale` (Phase 6a'): `:hier` learns r = (r1, r0) of R = diag(1/rho, r1, r0)
+## with r_k ~ Gamma(`r_shape`, rate `r_rate`) (default mean 0.153, C3's value, shape 2), starting
+## from the priors' R; `:fixed` uses the priors' Sigma scale R as given (C3, or
+## setup_default_priors(raw; r = :auto)). The default is `:hier` for the marginal and gaussian
+## samplers (Phase 6b tier 1) and `:fixed` for the others, which do not implement `:hier`.
 mutable struct InputParams
     M::Int64
     scale_data::Tuple{Bool,Bool}
@@ -92,7 +94,7 @@ end
 
 InputParams(; M=100, scale_data=(false,false), verbose=true, model="dpm", thin=1, latent_thin=0, slopes=:common,
             label_step=:r2, sigma23_step=false, hierarchical=true, ridge_block=false,
-            sigma_scale=:fixed, r_shape=2.0, r_rate=2 / 0.153) =
+            sigma_scale=(model in ("marginal", "gaussian") ? :hier : :fixed), r_shape=2.0, r_rate=2 / 0.153) =
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
                 sigma_scale, Float64(r_shape), Float64(r_rate))
 ## set default model to dpm

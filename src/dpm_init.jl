@@ -193,7 +193,7 @@ function dpm_init(data::RawData, priors::InputPriors, params::InputParams; xmats
     if params.sigma_scale == :hier
         model in ("marginal", "gaussian") || throw(ArgumentError("sigma_scale = :hier is implemented for the marginal and gaussian samplers"))
         Rp = priors.prior_theta.prior_Sigma.R
-        maximum(abs, Rp - Diagonal(diag(Rp))) == 0 || throw(ArgumentError("sigma_scale = :hier needs a diagonal R"))
+        maximum(abs, Rp - Diagonal(diag(Rp))) == 0 || throw(ArgumentError("sigma_scale = :hier (the default for marginal and gaussian) needs a diagonal R; use InputParams(sigma_scale = :fixed) for a general R"))
         state_hyper.r = [Rp[2, 2], Rp[3, 3]]
     end
     

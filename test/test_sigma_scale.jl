@@ -71,7 +71,12 @@ end
     end
 
     @testset "option wiring: r starts at the priors' R, is saved, and both samplers run" begin
-        @test CMS.InputParams().sigma_scale == :fixed
+        ## the default (Phase 6b): :hier for marginal and gaussian, :fixed for the samplers without it
+        @test CMS.InputParams().sigma_scale == :fixed                       # model = "dpm"
+        @test CMS.InputParams(model="marginal").sigma_scale == :hier
+        @test CMS.InputParams(model="gaussian").sigma_scale == :hier
+        @test CMS.InputParams(model="blocked").sigma_scale == :fixed
+        @test CMS.InputParams(model="marginal", sigma_scale=:fixed).sigma_scale == :fixed
         @test_throws ArgumentError CMS.InputParams(sigma_scale=:nope)
         data = generate_hedonic_data(80, 4)
         raw = CMS.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
@@ -86,8 +91,15 @@ end
             @test CMS.sigma_R(st, input)[2, 2] == st.state_hyper.r[1]
             @test all(isfinite, CMS.effects(out, input; rng=rng).pate)
         end
-        ## :fixed keeps the priors' R and saves no r
+        ## the default marginal run learns r
         p = CMS.InputParams(M=5, scale_data=(true, true), verbose=false, model="marginal")
+        st, input, out = CMS.dpm!(CMS.dpm_init(raw, setup_default_priors(raw), p; rng=Xoshiro(3))...; rng=Xoshiro(3))
+        @test length(st.state_hyper.r) == 2 && all(length.(out.out_r) .== 2)
+        ## a non-diagonal R needs sigma_scale = :fixed
+        pr = setup_default_priors(raw); pr.prior_theta.prior_Sigma.R[2, 3] = pr.prior_theta.prior_Sigma.R[3, 2] = 0.01
+        @test_throws ArgumentError CMS.dpm_init(raw, pr, p; rng=Xoshiro(1))
+        ## :fixed keeps the priors' R and saves no r
+        p = CMS.InputParams(M=5, scale_data=(true, true), verbose=false, model="marginal", sigma_scale=:fixed)
         st, input, out = CMS.dpm!(CMS.dpm_init(raw, setup_default_priors(raw), p; rng=Xoshiro(3))...; rng=Xoshiro(3))
         @test isempty(st.state_hyper.r) && all(isempty, out.out_r) && CMS.sigma_R(st, input) === input.priors.prior_theta.prior_Sigma.R
         @test_throws ArgumentError CMS.dpm_init(raw, setup_default_priors(raw),
