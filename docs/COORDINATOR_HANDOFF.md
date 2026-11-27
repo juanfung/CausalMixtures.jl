@@ -177,6 +177,7 @@ Report ESS per 1000 draws for PATE/PATT/PATU, the share of replications with R-h
 ## 8. Working method: the phase gate
 
 For every phase that changes sampler math:
+0. **Critique the plan before dispatch** (added 2026-11-27 at the user's request; the earlier coordinator always did this). Every brief and every study design, including mixing and coverage runs and pre-stated decision rules, gets a fresh-context critic subagent before any implementation or compute. Revise the plan, then report the critique's main points to the user along with the plan. Also critique a write-up's conclusions before it drives a default change.
 1. **Specify** the math precisely in the brief, including the validity argument (Gibbs, partially collapsed Gibbs or MH) and the exact formulas. Mark uncertain formulas **[VERIFY]** and require the implementer to re-derive them.
 2. **Implement**, with unit tests against brute force (numerical integration, Monte Carlo or a dense build).
 3. **Geweke:** a long run with the rotated harness for every affected sampler and slope mode, plus planted bugs that must fail. **Before declaring a planted bug "must fail", check that it really is invalid.** Two of the coordinator's planted bugs turned out to be valid samplers.
