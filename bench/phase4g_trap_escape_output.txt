@@ -1,0 +1,23 @@
+after 300 sweeps with the move: sep 0.259
+off +  300 sweeps: sep 0.260 k 4 | on: sep 0.259 k 3
+off +  600 sweeps: sep 0.259 k 3 | on: sep 0.259 k 3
+off +  900 sweeps: sep 0.260 k 4 | on: sep 0.260 k 4
+off + 1200 sweeps: sep 0.259 k 3 | on: sep 0.259 k 3
+off + 1500 sweeps: sep 0.258 k 4 | on: sep 0.259 k 3
+off + 1800 sweeps: sep 0.261 k 4 | on: sep 0.259 k 3
+off + 2100 sweeps: sep 0.262 k 4 | on: sep 0.259 k 3
+off + 2400 sweeps: sep 0.259 k 3 | on: sep 0.259 k 3
+off + 2700 sweeps: sep 0.259 k 3 | on: sep 0.259 k 3
+off + 3000 sweeps: sep 0.259 k 3 | on: sep 0.260 k 4
+off + 3300 sweeps: sep 0.218 k 4 | on: sep 0.259 k 3
+off + 3600 sweeps: sep 0.239 k 4 | on: sep 0.259 k 3
+off + 3900 sweeps: sep 0.259 k 3 | on: sep 0.259 k 3
+off + 4200 sweeps: sep 0.264 k 4 | on: sep 0.259 k 3
+off + 4500 sweeps: sep 0.000 k 3 | on: sep 0.259 k 3
+off + 4800 sweeps: sep 0.000 k 3 | on: sep 0.259 k 3
+off + 5100 sweeps: sep 0.000 k 3 | on: sep 0.259 k 3
+off + 5400 sweeps: sep 0.004 k 5 | on: sep 0.259 k 3
+off + 5700 sweeps: sep 0.000 k 3 | on: sep 0.260 k 5
+off + 6000 sweeps: sep 0.000 k 3 | on: sep 0.259 k 3
+
+[exited with code 0]

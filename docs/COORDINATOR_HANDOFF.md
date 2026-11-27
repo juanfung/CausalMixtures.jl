@@ -72,6 +72,7 @@ with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
 | 6b tier 1 | 1600 replications (`bench/phase6b.md`). C3 fails on mixture data at $R^2=0.95$: PATT coverage 0.48 and 0.61, with 23–33% of units separated. `:hier` gives 0.93 and 0.85. `:hier` has the lower RMSE in 16 of 24 cell-estimands. **Decision: make `:hier` the default.** |
 | Task 0 | (2026-11-27, `942ecdb`) `sigma_scale = :hier` is the default for `marginal` and `gaussian`; `:fixed` for samplers without it. |
 | 6c | (2026-11-27, `bench/phase6c.md`) Mixture PATT shrinkage at n = 500 is caused by the **selection-intercept prior** (sd 0.5, $\tau_d^2$ mean 0.25) pulling cluster propensities together. The hierarchy helps (off is worse); widening only `sd_intercept_d` to 1 cuts PATT bias by 0.11–0.13 (31/32 paired reps). Treated units co-cluster across types, but that is correct uncertainty (y1 is type-blind in this DGP), not bias. **User decision (2026-11-27): don't change `sd_intercept_d` yet; do 4g first, then a tier-1-style run testing `sd_intercept_d = 1` together with option D (ask for compute approval).** |
+| 4g | (2026-11-27, `bench/phase4g.md`) Collapsed move valid (Geweke, planted bugs, review). Unimodal data: 2–6× effect ESS at +6–25% time. Mixture n = 2000, r2 = 0.95: chains get trapped with a 0%-treated cluster (prior-only missing-arm intercept, a_d drifting); trapped reps 6/20 off, 8/20 `:outcome`, 2/20 `:all`. `:all` = candidate `marginal` default (user decision pending). Gaussian DGP PATT under-covers at r2 = 0.95 (0.65, posterior not mixing), noted for tiers. |
 
 ---
 
@@ -137,7 +138,7 @@ One commit. Update `InputParams`, `setup_default_priors`, the docstrings and REA
 
 **Deliverable:** report findings and recommend. Don't change defaults without approval.
 
-### Phase 4g: option D, a collapsed observed-data move (approved in principle) — stage 1 ✅ done 2026-11-27 (brief `docs/briefs/phase4g_brief.md`; Geweke `bench/geweke_4g_long.md`; smoke `bench/phase4g_smoke_output.md`; review clean). Stage 2 (mixing study, ~70 min) awaits approval.
+### Phase 4g: option D, a collapsed observed-data move (approved in principle) — stage 1 ✅ done 2026-11-27 (brief `docs/briefs/phase4g_brief.md`; Geweke `bench/geweke_4g_long.md`; smoke `bench/phase4g_smoke_output.md`; review clean). Stage 2 ✅ done 2026-11-27 (`bench/phase4g.md`): 2–6× effect ESS on unimodal data; on mixtures a separation trap dominates (trapped reps 6/20 off, 8/20 `:outcome`, 2/20 `:all`). Awaiting the user's decision on a `:all` default (proposed check first: `:all` on the gaussian DGP, ~25 min).
 **Why:** mixing on mixture data is poor even with a strong instrument. R-hat > 1.1 in 42–93% of PATE/PATU replications in tier 1. The cause is the θ ↔ (d\*, y_miss) coupling.
 
 **The move,** per occupied cluster $j$:

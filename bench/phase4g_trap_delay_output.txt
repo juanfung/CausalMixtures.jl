@@ -1,0 +1,18 @@
+rep 1 ch 1: max sep (off, sweeps 500-1000) 0.274 | max sep (on, post-burn) 0.295 mean 0.023 | PATE 0.544 (truth 0.500) | acc 0.293 lam 1.34 nhess 294
+rep 1 ch 2: max sep (off, sweeps 500-1000) 0.273 | max sep (on, post-burn) 0.275 mean 0.018 | PATE 0.540 (truth 0.500) | acc 0.306 lam 1.30 nhess 297
+rep 1 ch 3: max sep (off, sweeps 500-1000) 0.273 | max sep (on, post-burn) 0.274 mean 0.020 | PATE 0.539 (truth 0.500) | acc 0.337 lam 1.20 nhess 292
+rep 1 ch 4: max sep (off, sweeps 500-1000) 0.277 | max sep (on, post-burn) 0.274 mean 0.016 | PATE 0.549 (truth 0.500) | acc 0.319 lam 1.28 nhess 297
+rep 2 ch 1: max sep (off, sweeps 500-1000) 0.003 | max sep (on, post-burn) 0.009 mean 0.000 | PATE 0.489 (truth 0.500) | acc 0.303 lam 1.33 nhess 297
+rep 2 ch 2: max sep (off, sweeps 500-1000) 0.004 | max sep (on, post-burn) 0.006 mean 0.000 | PATE 0.491 (truth 0.500) | acc 0.294 lam 1.28 nhess 297
+rep 2 ch 3: max sep (off, sweeps 500-1000) 0.257 | max sep (on, post-burn) 0.007 mean 0.000 | PATE 0.489 (truth 0.500) | acc 0.278 lam 1.38 nhess 317
+rep 2 ch 4: max sep (off, sweeps 500-1000) 0.237 | max sep (on, post-burn) 0.256 mean 0.000 | PATE 0.490 (truth 0.500) | acc 0.313 lam 1.29 nhess 299
+rep 6 ch 1: max sep (off, sweeps 500-1000) 0.004 | max sep (on, post-burn) 0.006 mean 0.000 | PATE 0.441 (truth 0.500) | acc 0.260 lam 1.38 nhess 293
+rep 6 ch 2: max sep (off, sweeps 500-1000) 0.003 | max sep (on, post-burn) 0.282 mean 0.000 | PATE 0.454 (truth 0.500) | acc 0.324 lam 1.24 nhess 294
+rep 6 ch 3: max sep (off, sweeps 500-1000) 0.172 | max sep (on, post-burn) 0.007 mean 0.000 | PATE 0.449 (truth 0.500) | acc 0.278 lam 1.27 nhess 293
+rep 6 ch 4: max sep (off, sweeps 500-1000) 0.084 | max sep (on, post-burn) 0.005 mean 0.000 | PATE 0.434 (truth 0.500) | acc 0.322 lam 1.20 nhess 296
+rep 8 ch 1: max sep (off, sweeps 500-1000) 0.275 | max sep (on, post-burn) 0.004 mean 0.000 | PATE 0.414 (truth 0.500) | acc 0.277 lam 1.35 nhess 290
+rep 8 ch 2: max sep (off, sweeps 500-1000) 0.005 | max sep (on, post-burn) 0.275 mean 0.001 | PATE 0.400 (truth 0.500) | acc 0.298 lam 1.32 nhess 293
+rep 8 ch 3: max sep (off, sweeps 500-1000) 0.005 | max sep (on, post-burn) 0.274 mean 0.002 | PATE 0.420 (truth 0.500) | acc 0.335 lam 1.20 nhess 298
+rep 8 ch 4: max sep (off, sweeps 500-1000) 0.004 | max sep (on, post-burn) 0.007 mean 0.000 | PATE 0.429 (truth 0.500) | acc 0.306 lam 1.27 nhess 285
+
+[exited with code 0]
