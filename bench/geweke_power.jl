@@ -8,7 +8,13 @@
 # hier_shape_k, hier_pred_fixed (Phase 4d, hierarchical intercepts);
 # ridge_omega_noprior, ridge_separate, ridge_wrong_nu (Phase 4f, ridge block);
 # latent_c0y_flip, latent_trunc_side (the latent refresh; testable since the harness runs it first);
-# hierr_shape_Krho, hierr_aux_fixed (Phase 6a', learned Sigma scale; CM_HIERR=1 is set for these).
+# hierr_shape_Krho, hierr_aux_fixed (Phase 6a', learned Sigma scale; CM_HIERR=1 is set for these);
+# collapsed_none (the move on, no bug), collapsed_no_prior (B1), collapsed_no_redraw (B2),
+# collapsed_update_latent (B3), collapsed_sigma_uu (B4) (Phase 4g, the collapsed move: these run
+# with CM_COLLAPSED, default outcome, and add the latent-data statistics).
+# CM_CONFIGS overrides the runs, as a comma list of model:slopes[:collapsed] (see bench/geweke.jl);
+# CM_ROTATION=move_first starts each marginal and gaussian sweep at the collapsed move;
+# CM_COLLAPSED_STEPS sets collapsed_steps (default 1).
 # The r3_* bugs run with R3 on. CM_RIDGE=1 runs with the ridge block on (the ridge_* bugs turn it on).
 include(joinpath(@__DIR__, "..", "test", "GewekeHarness.jl")); using .GewekeHarness
 using CausalMixtures, Random, LinearAlgebra
@@ -17,6 +23,9 @@ bug = ARGS[1]
 GewekeHarness.R3[] = startswith(bug, "r3_")
 GewekeHarness.RIDGE[] = startswith(bug, "ridge_") || get(ENV, "CM_RIDGE", "0") == "1"
 GewekeHarness.HIERR[] = startswith(bug, "hierr_") || get(ENV, "CM_HIERR", "0") == "1"
+GewekeHarness.ROTATION[] = Symbol(get(ENV, "CM_ROTATION", "latent_first"))   # or move_first (Phase 4g)
+GewekeHarness.CSTEPS[] = parse(Int, get(ENV, "CM_COLLAPSED_STEPS", "1"))   # collapsed_steps
+const COLL0 = startswith(bug, "collapsed_") ? Symbol(get(ENV, "CM_COLLAPSED", "outcome")) : :none
 M_sc = length(ARGS) > 1 ? parse(Int, ARGS[2]) : 50_000
 M_mc = length(ARGS) > 2 ? parse(Int, ARGS[3]) : 100_000
 if bug == "sigma_dof"      # Sigma_j ~ NobileWishart(rho + n_j + 1, ...)
@@ -286,8 +295,45 @@ if bug == "alpha_fixed_indicator"  # Escobar-West always with shape a + k (Phase
         return state
     end
 end
-for (model, s) in (("marginal", :common), ("marginal", :cluster), ("gaussian", :cluster))
+## Phase 4g: the collapsed move
+if bug == "collapsed_no_prior"        # B1: the MH ratio on the likelihood alone
+    @eval CM collapsed_logtarget(b::CollapsedBlock, t::AbstractVector{Float64}, input::GibbsInput) =
+        collapsed_loglik(b, t, input)
+elseif bug == "collapsed_no_redraw"   # B2: the members' old (d*, y_miss) kept after the move
+    @eval CM collapsed_redraw!(rng::AbstractRNG, state::GibbsState, input::GibbsInput, j::Integer,
+                               idx::AbstractVector{<:Integer}) = state
+elseif bug == "collapsed_update_latent"  # B3: update_latent! (y_miss | old d*, then d* | y) instead of the joint draw
+    @eval CM collapsed_redraw!(rng::AbstractRNG, state::GibbsState, input::GibbsInput, j::Integer,
+                               idx::AbstractVector{<:Integer}) = update_latent!(rng, state, input, j, idx)
+elseif bug == "collapsed_sigma_uu"    # B4: Sigma(delta) with (sigma22, sigma33, sigma23) held fixed instead of Omega;
+    ## the delta prior N(c, Omega(delta)/Psi11) at Omega(delta) = Sigma_uu - delta delta', without
+    ## the IW_2(Omega(delta)) factor that is constant only when Omega is held fixed
+    @eval CM function collapsed_sigma(b::CollapsedBlock, t::AbstractVector{Float64})
+        S = copy(b.Sigma)
+        S[1, 2] = S[2, 1] = t[end-1]
+        S[1, 3] = S[3, 1] = t[end]
+        return S
+    end
+    @eval CM function collapsed_logprior(b::CollapsedBlock, t::AbstractVector{Float64})
+        _, O = sigma_delta_omega(collapsed_sigma(b, t))
+        isposdef(Symmetric(O)) || return -Inf
+        a = t[1:length(b.pos)] .- b.mI
+        dl = collapsed_delta(b, t) .- b.c
+        return -0.5 * dot(a, b.PI * a) - 0.5 * b.Psi11 * dot(dl, inv(Symmetric(O)) * dl) - 0.5 * logdet(Symmetric(O))
+    end
+end
+configs = if haskey(ENV, "CM_CONFIGS")
+    map(split(ENV["CM_CONFIGS"], ",")) do c
+        f = split(c, ":")
+        (String(f[1]), Symbol(f[2]), length(f) > 2 ? Symbol(f[3]) : COLL0)
+    end
+else
+    [(m, s, COLL0) for (m, s) in (("marginal", :common), ("marginal", :cluster), ("gaussian", :cluster))]
+end
+for (model, s, cm) in configs
+    GewekeHarness.COLLAPSED[] = cm
     r = geweke_run(model, s; M_sc=M_sc, M_mc=M_mc)
     worst = sort(r.rows, by = x -> -abs(x.z))[1:3]
-    println(bug, " ", model == "gaussian" ? "gaussian" : s, " max|z| = ", round(r.maxz, digits=1), "  worst: ", join(["$(x.stat) $(round(x.z, digits=1))" for x in worst], ", "))
+    println(bug, " ", model == "gaussian" ? "gaussian" : s, cm == :none ? "" : " $cm", " max|z| = ", round(r.maxz, digits=1),
+            " (", length(r.rows), " z, ", round(Int, r.secs), " s)  worst: ", join(["$(x.stat) $(round(x.z, digits=1))" for x in worst], ", "))
 end
