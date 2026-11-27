@@ -1,6 +1,6 @@
 # CausalMixtures Implementation Plan
 
-*CausalMixtures.jl · implementation plan · v2 · updated Nov 21, 2026*
+*CausalMixtures.jl · implementation plan · v2 · updated Nov 21, 2026 (progress table updated Nov 27, 2026)*
 
 > Copied from the claude.ai artifact <https://claude.ai/artifact/D95pcHqUCeSUAyH7pPzbkG>.
 > The companion math review is <https://claude.ai/artifact/3koW6iaGsEvZiLYDH4RH8b>
@@ -23,9 +23,16 @@ the companion review page.
 | 4c · R3 collapsed $\sigma_{23}$ step | ✅ Done, but **no mixing gain**. **Correctness:** unit tests and Geweke pass (1.50 / 1.95 / 2.13). **Mixing:** ATE ESS is unchanged; $\sigma_{23}$ is pinned near $\sigma_{12}\sigma_{13}$ (posterior sd 0.010), so it isn't the bottleneck. The step defaults to off and is kept for the $\sigma_{23}$ sensitivity tool. **Lesson:** the coordinator's two "must fail" planted bugs were actually valid samplers: the augmented-posterior target is the ordinary Gibbs conditional, and the latent refresh redraws $y_{\text{miss}}$ anyway. |
 | 4d · Hierarchical intercepts + separated-units diagnostic | ✅ Done. Hierarchical prior on by default. **Geweke:** passes (max \|z\| 2.12 `:common`, 2.88 `:cluster`); both planted bugs fail hard (\|z\| 33–94). **Effect on these data:** negligible (ATE ≤ 0.035, $k$ ≤ 0.09, separated share 0–0.2%); with $k\approx1$–1.4 there is little to pool over. **Watch item:** the two-component ATE is 5.42–5.50 against a sample ATE of 4.92 (about 1.2 sd high); Phase 6 coverage runs should check this. |
 | 4e · Mixing diagnosis | ✅ Done. **Bottleneck:** one ridge per outcome arm, between the intercept and $\sigma_{1k}=\mathrm{Cov}(v,u_k)$ ($\|r\|$ 0.75–0.97). Given $d^*$, $y_k=\mathbf x'\beta_k+\sigma_{1k}(d^*-\mathbf w'\gamma)+e$; the selection residual's mean is nearly constant within an arm, so drawing β given Σ and then Σ given β zig-zags along the ridge. **Severity tracks instrument strength:** ESS is 5–9 per 1000 draws with a weak instrument. **Everything else mixes 10–50× faster:** $\gamma$, $d^*$, $y_{\text{miss}}$, $k$, $\alpha$, $\mathbf m$ and $\tau^2$. |
-| 4f · Fix the ridge | ▶ In progress: **option A**, a joint complete-data draw of the outcome coefficients and $\boldsymbol\delta=(\sigma_{12},\sigma_{13})$ given $\Omega=\mathrm{Cov}(u\mid v)$, then $\Omega$ from its inverse-Wishart. **Fallback:** C, ASIS interweaving. **Kept on the roadmap:** B, the per-arm joint draw with $y_{\text{miss}}$ integrated out; revisit it after A. |
+| 4f · Fix the ridge | ✅ Done, negative result: option A is valid but gives no mixing gain. Given the latent data, intercept and $\sigma_{1k}$ are uncorrelated; the slow coupling is $\theta\leftrightarrow(d^*,y_{\text{miss}})$. Off by default (`ridge_block = false`). |
 | Review of 4a–4e code | ✅ Done. **Sampler:** no correctness bugs found in Design A. **Harness gap (confirmed):** the Geweke harness overwrites the latent data at the start of each iteration, so the sweep's final latent refresh and R3's redraw were never tested, in any sampler. Fix: run the latent refresh first, add planted latent-step bugs, and re-run the long Geweke tests. **Also fixed as part of 4f:** cluster-slope statistics under `:cluster`, the repo copy of this plan, and `setup_default_priors` defaulting to `:common`, plus minor cleanups. |
-| 5–7 | Not started |
+| 5 · Outputs | ✅ Done: `effects()` (PATE/PATT/PATU/SATT/SATU), `partition_summary()`, README fix. |
+| 5b · PATU diagnosis | ✅ Done: a gold-standard observed-data sampler (`src/observed_data.jl`) matches the data-augmentation chains; the PATU miss was C3's Σ scale, not mixing. |
+| 6a / 6a′ | ✅ Done: `simulate_selection`, `r = :auto`, coverage harness; learned Σ scale `sigma_scale = :hier` (Geweke passes). |
+| 6b · Tier 1 | ✅ Done (1600 reps, `bench/phase6b.md`). C3 fails on mixture data at $R^2=0.95$; `:hier` fixes it. |
+| Task 0 | ✅ Done (2026-11-27, `942ecdb`): `sigma_scale = :hier` is the default for `marginal` and `gaussian` (`:fixed` for the others). Suite 2550/2550. |
+| 6c · Mixture PATT at n = 500 | ✅ Done (2026-11-27, `bench/phase6c.md`). Cause: the selection-intercept prior (sd 0.5, $\tau_d^2$ mean 0.25) shrinks cluster propensities, so too few treated go to the high-gain type. Hierarchical intercepts help (off is worse); widening only `sd_intercept_d` to 1 cuts PATT bias by 0.11–0.13 (coverage 0.75→0.94, 0.94→0.97), at some PATU mixing cost at $R^2=0.95$. No default changed; proposal: test with option D. |
+| 4g · Option D | Next: collapsed observed-data move (see `docs/COORDINATOR_HANDOFF.md` §7). |
+| 7 | Not started |
 
 ## 00 Ground rules for the coding session
 

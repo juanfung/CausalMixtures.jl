@@ -70,13 +70,15 @@ with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
 | 6a | `simulate_selection`, with scenarios `:gaussian`, `:mixture`, `:skewed`, `:roy` and `:weak_iv`; realistic and diagnostic modes; and population and sample truth. Also the `r = :auto` option, recovery tests and the coverage harness. |
 | 6a′ | **Learned Σ scale** (`sigma_scale = :hier`): $r_k\sim\mathrm{Gamma}(2,\ \text{rate }2/0.153)$ with the conjugate update $r_k\mid\Omega\sim\mathrm{Gamma}(a_r+K\rho/2,\ b_r+\tfrac\rho2\sum_j(\Omega_j^{-1})_{kk})$. Geweke passes. Raw $k$ is inflated by tiny DP-tail clusters, so report $k_{\ge5\%}$ instead. |
 | 6b tier 1 | 1600 replications (`bench/phase6b.md`). C3 fails on mixture data at $R^2=0.95$: PATT coverage 0.48 and 0.61, with 23–33% of units separated. `:hier` gives 0.93 and 0.85. `:hier` has the lower RMSE in 16 of 24 cell-estimands. **Decision: make `:hier` the default.** |
+| Task 0 | (2026-11-27, `942ecdb`) `sigma_scale = :hier` is the default for `marginal` and `gaussian`; `:fixed` for samplers without it. |
+| 6c | (2026-11-27, `bench/phase6c.md`) Mixture PATT shrinkage at n = 500 is caused by the **selection-intercept prior** (sd 0.5, $\tau_d^2$ mean 0.25) pulling cluster propensities together. The hierarchy helps (off is worse); widening only `sd_intercept_d` to 1 cuts PATT bias by 0.11–0.13 (31/32 paired reps). Treated units co-cluster across types, but that is correct uncertainty (y1 is type-blind in this DGP), not bias. **Pending user decision.** |
 
 ---
 
 ## 5. Current state of the code
 
 - **Samplers:**
-  - **`marginal` (Design A)** is the main sampler. Defaults: `slopes = :common`, `label_step = :r2`, `hierarchical = true`, `sigma23_step = false`, `ridge_block = false`, `sigma_scale = :fixed` (C3). **Task 0 changes the last one to `:hier`.**
+  - **`marginal` (Design A)** is the main sampler. Defaults: `slopes = :common`, `label_step = :r2`, `hierarchical = true`, `sigma23_step = false`, `ridge_block = false`, `sigma_scale = :hier` (Task 0, done; `:fixed` for the non-Design-A samplers).
   - **`gaussian`** is the k = 1 benchmark.
   - **`blocked`** is a cross-check for effects only. It is unreliable for $k$.
   - **`dpm`** is the original sampler, superseded; its biased new-cluster step remains.
@@ -117,10 +119,10 @@ with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
 
 ## 7. Next work, in order
 
-### Task 0: make `sigma_scale = :hier` the default (approved)
+### Task 0: make `sigma_scale = :hier` the default (approved) — ✅ done 2026-11-27, `942ecdb`
 One commit. Update `InputParams`, `setup_default_priors`, the docstrings and README, and the tests that assumed C3.
 
-### Phase 6c: diagnose tier-1 open issue (a)
+### Phase 6c: diagnose tier-1 open issue (a) — ✅ done 2026-11-27, `bench/phase6c.md` (decision pending on `sd_intercept_d`)
 **The problem:** mixture PATT under-covers at n = 500 under both priors (0.72 / 0.83, bias about −0.2; −0.06 at n = 2000).
 
 **Hypotheses:**
