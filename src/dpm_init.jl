@@ -204,6 +204,13 @@ function dpm_init(data::RawData, priors::InputPriors, params::InputParams; xmats
     ## set the initial sampler state
     ##state_sampler = StateSampler(); state_sampler.Vmu=Vmu; state_sampler.zdenom=zdenom
     state_sampler = StateSampler(chain=false, batch_n=1, batch_m=0, batch_1=1, Vmu=Vmu, zdenom=zdenom)
+    ## the collapsed move (Phase 4g): marginal and gaussian only, needs both intercepts
+    if params.collapsed_move != :none
+        model in ("marginal", "gaussian") ||
+            throw(ArgumentError("collapsed_move = :$(params.collapsed_move) is implemented for the marginal and gaussian samplers only"))
+        collapsed_intercepts(input)   # throws without an intercept column in both formulas
+        state_sampler.collapsed = CollapsedAdapt(collapsed_k(params))
+    end
     
     ## 2e. collect all state variables
     state = GibbsState(state_data=state_data, state_dp=state_dp,

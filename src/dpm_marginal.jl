@@ -25,6 +25,10 @@
 ##  (iv)  ridge_block = true (option, off by default; Phase 4f, src/ridge_block.jl): per cluster, the outcome
 ##        coefficients and delta = (sigma12, sigma13) jointly | Omega, then Omega = Var(y1, y0 | d*);
 ##        ridge_block = false (default): Sigma_j ~ NobileWishart(rho + n_j, rho R + sum e e')
+##  (iv'') collapsed_move = :outcome or :all (Phase 4g, option D; off by default,
+##        src/collapsed_move.jl): per cluster, random-walk MH on (outcome intercepts, delta) or
+##        (all three intercepts, delta) on the observed-data posterior (d* and y_miss integrated
+##        out, Omega_j held fixed), then the members' (d*, y_miss) redrawn jointly given y_obs
 ##  (iv') R3 (sigma23_step = true, Phase 4c): sigma23_j from its prior conditional (y_miss
 ##        integrated out, the likelihood does not involve sigma23), by slice sampling, then
 ##        y_miss of j's members redrawn (update_sigma23!)
@@ -609,9 +613,10 @@ function marginal_latent!(rng::AbstractRNG, state::GibbsState, input::GibbsInput
 end
 
 ## latent_first = true runs (iv')-(v) first, before (i): a rotation of the sweep, used by the
-## Geweke harness so that the latent steps' output is seen by the statistics
+## Geweke harness so that the latent steps' output is seen by the statistics. `sweep` is the
+## chain's sweep number, for the collapsed move's adaptation (0: no adaptation).
 function marginal_sweep!(rng::AbstractRNG, state::GibbsState, input::GibbsInput, D::DesignA; test::Bool=false,
-                         latent_first::Bool=false)
+                         latent_first::Bool=false, sweep::Integer=0)
     sync_hyper!(state, D)                                # the prior of beta^c from (m, tau2)
     latent_first && !test && marginal_latent!(rng, state, input)
     ## (i) R2 by default; test = true keeps the latent data fixed, so it scores z~ instead
@@ -622,6 +627,9 @@ function marginal_sweep!(rng::AbstractRNG, state::GibbsState, input::GibbsInput,
         update_marginal_ridge!(rng, state, input, D)
     else
         update_marginal_sigmas!(rng, state, input)
+    end
+    if input.params.collapsed_move != :none && !test     # (iv'') the collapsed move (Phase 4g)
+        collapsed_move!(rng, state, input, D; sweep=sweep)
     end
     !latent_first && !test && marginal_latent!(rng, state, input)   # (iv') R3, (v) latent refresh
     if input.priors.prior_dp.alpha_shape != 0.0          # (vi)
@@ -642,7 +650,7 @@ function dpm_marginal!(state::GibbsState, input::GibbsInput, out::GibbsOut; test
                 state.state_sampler.batch_n, D.slopes, state.state_dp.J, state.state_dp.alpha)
     end
     for m in 1:M
-        marginal_sweep!(rng, state, input, D; test=test)
+        marginal_sweep!(rng, state, input, D; test=test, sweep=state.state_sampler.batch_m + m)
         if verbose && mod(m, max(1, M ÷ 10)) == 0
             @printf("\nIteration %d: J = %d, alpha = %f", m + state.state_sampler.batch_m,
                     state.state_dp.J, state.state_dp.alpha)

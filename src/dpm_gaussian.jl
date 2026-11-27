@@ -24,7 +24,7 @@ function dpm_gaussian!(state::GibbsState, input::GibbsInput, out::GibbsOut; test
         if test
             state = update_theta!(rng, state, input, 1, 1:input.dims.n)
         else
-            state = update_gaussian_params!(rng, state, input)
+            state = update_gaussian_params!(rng, state, input; sweep=state.state_sampler.batch_m + m)
         end
         
         ## 2. save iteration m draws

@@ -64,6 +64,13 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## from the priors' R; `:fixed` uses the priors' Sigma scale R as given (C3, or
 ## setup_default_priors(raw; r = :auto)). The default is `:hier` for the marginal and gaussian
 ## samplers (Phase 6b tier 1) and `:fixed` for the others, which do not implement `:hier`.
+## `collapsed_move` (Phase 4g, option D; marginal and gaussian only, off by default): per occupied
+## cluster, a random-walk Metropolis move of the outcome intercepts and delta = (sigma12, sigma13)
+## (`:outcome`), or of those and the selection intercept (`:all`), on the observed-data posterior
+## with d* and y_miss integrated out and Omega = Var(y1, y0 | d*) held fixed, followed by an exact
+## joint redraw of the members' (d*, y_miss) (src/collapsed_move.jl); `:none` turns it off.
+## `collapsed_steps` MH steps per cluster per sweep; the proposal scale is adapted during the
+## first `collapsed_adapt` sweeps of the chain (0 = never) and frozen afterwards.
 mutable struct InputParams
     M::Int64
     scale_data::Tuple{Bool,Bool}
@@ -79,24 +86,38 @@ mutable struct InputParams
     sigma_scale::Symbol
     r_shape::Float64
     r_rate::Float64
+    collapsed_move::Symbol
+    collapsed_steps::Int64
+    collapsed_adapt::Int64
     function InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
-                         sigma_scale, r_shape, r_rate)
+                         sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt)
         thin >= 1 || throw(ArgumentError("thin must be >= 1, got $thin"))
         latent_thin >= 0 || throw(ArgumentError("latent_thin must be >= 0, got $latent_thin"))
         slopes in (:common, :cluster) || throw(ArgumentError("slopes must be :common or :cluster, got $slopes"))
         label_step in (:r2, :augmented) || throw(ArgumentError("label_step must be :r2 or :augmented, got $label_step"))
         sigma_scale in (:fixed, :hier) || throw(ArgumentError("sigma_scale must be :fixed or :hier, got $sigma_scale"))
         r_shape > 0 && r_rate > 0 || throw(ArgumentError("r_shape and r_rate must be positive"))
+        collapsed_move in (:none, :outcome, :all) ||
+            throw(ArgumentError("collapsed_move must be :none, :outcome or :all, got $collapsed_move"))
+        collapsed_steps >= 1 || throw(ArgumentError("collapsed_steps must be >= 1, got $collapsed_steps"))
+        collapsed_adapt >= 0 || throw(ArgumentError("collapsed_adapt must be >= 0, got $collapsed_adapt"))
         return new(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
-                   sigma_scale, r_shape, r_rate)
+                   sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt)
     end
 end
 
+## the positional form before Phase 4g (collapsed move off)
+InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
+            sigma_scale, r_shape, r_rate) =
+    InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
+                sigma_scale, r_shape, r_rate, :none, 1, 1000)
+
 InputParams(; M=100, scale_data=(false,false), verbose=true, model="dpm", thin=1, latent_thin=0, slopes=:common,
             label_step=:r2, sigma23_step=false, hierarchical=true, ridge_block=false,
-            sigma_scale=(model in ("marginal", "gaussian") ? :hier : :fixed), r_shape=2.0, r_rate=2 / 0.153) =
+            sigma_scale=(model in ("marginal", "gaussian") ? :hier : :fixed), r_shape=2.0, r_rate=2 / 0.153,
+            collapsed_move=:none, collapsed_steps=1, collapsed_adapt=1000) =
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
-                sigma_scale, Float64(r_shape), Float64(r_rate))
+                sigma_scale, Float64(r_shape), Float64(r_rate), collapsed_move, collapsed_steps, collapsed_adapt)
 ## set default model to dpm
 InputParams(m, s, v) = InputParams(M=m, scale_data=s, verbose=v, model="dpm")
 

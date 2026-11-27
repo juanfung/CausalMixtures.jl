@@ -462,8 +462,10 @@ end
 ## specialized functions for Gaussian model
 
 ## latent_first = true: R3 (when on) and the latent refresh first, then theta (a rotation, for the
-## Geweke harness)
-function update_gaussian_params!(rng::AbstractRNG, state::GibbsState, input::GibbsInput; latent_first::Bool=false)
+## Geweke harness). The collapsed move (Phase 4g, when on) runs after the theta update and before
+## the latent steps; `sweep` is the chain's sweep number, for its adaptation (0: none).
+function update_gaussian_params!(rng::AbstractRNG, state::GibbsState, input::GibbsInput; latent_first::Bool=false,
+                                 sweep::Integer=0)
     idx = 1:input.dims.n
     if latent_first
         input.params.sigma23_step && update_sigma23!(rng, state, input, 1, idx)
@@ -477,6 +479,9 @@ function update_gaussian_params!(rng::AbstractRNG, state::GibbsState, input::Gib
     else
         state = update_theta!(rng, state, input, 1, idx)
     end
+    ## the collapsed move (Phase 4g): (a_1, a_0, delta) or (a_d, a_1, a_0, delta) | Omega with the
+    ## latent data integrated out, then (d*, y_miss) redrawn jointly
+    input.params.collapsed_move != :none && collapsed_move!(rng, state, input, nothing; sweep=sweep)
     if !latent_first
         ## R3: collapsed sigma23 step (and y_miss redraw)
         input.params.sigma23_step && update_sigma23!(rng, state, input, 1, idx)

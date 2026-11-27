@@ -116,6 +116,27 @@ end
 StateData(; dstar=[0.0], y1=[0.0], y0=[0.0]) = StateData(dstar, y1, y0)
 Base.copy(m::StateData) = StateData([ copy(getfield(m, k)) for k = 1:length(fieldnames(typeof(m))) ]...)
 
+## proposal and tallies of the collapsed move (Phase 4g, src/collapsed_move.jl). The random-walk
+## proposal of cluster j is N(0, lambda^2 (n_j Cinv + P_prior,j)^-1): Cinv (k x k, k = 4 or 5 the
+## block size) is the per-unit observed information, a running mean of -H/n_j over `nhess`
+## numerical Hessians, I before the first; lambda is adapted by Robbins-Monro (`nrm` updates).
+## Both change only during the first collapsed_adapt sweeps of the chain and are frozen after,
+## so a continued chain keeps them. acc/prop count the MH steps after adaptation (the reported
+## acceptance rate), acc_adapt/prop_adapt those during it. Empty (k = 0) when the move is off.
+mutable struct CollapsedAdapt
+    Cinv::Matrix{Float64}
+    lambda::Float64
+    nhess::Int64
+    nrm::Int64
+    acc::Int64
+    prop::Int64
+    acc_adapt::Int64
+    prop_adapt::Int64
+end
+
+CollapsedAdapt(k::Integer=0; lambda::Real=1.0) = CollapsedAdapt(Matrix{Float64}(I, k, k), Float64(lambda), 0, 0, 0, 0, 0, 0)
+Base.copy(c::CollapsedAdapt) = CollapsedAdapt(copy(c.Cinv), c.lambda, c.nhess, c.nrm, c.acc, c.prop, c.acc_adapt, c.prop_adapt)
+
 ## collect sampler state
 mutable struct StateSampler
     chain::Bool # is current chain continuing from previous chain?
@@ -124,11 +145,14 @@ mutable struct StateSampler
     batch_1::Int64 # initial batch iteration
     Vmu::Vector{Float64} #
     zdenom::Float64 # 
+    collapsed::CollapsedAdapt # the collapsed move's proposal and tallies (Phase 4g)
     ##rng::AbstractRNG # rng state
 end
 
-StateSampler(; chain=false, batch_n=1, batch_m=0, batch_1=1, Vmu=[0.0], zdenom=0.0) =
-    StateSampler(chain, batch_n, batch_m, batch_1, Vmu, zdenom)
+StateSampler(chain, batch_n, batch_m, batch_1, Vmu, zdenom) =
+    StateSampler(chain, batch_n, batch_m, batch_1, Vmu, zdenom, CollapsedAdapt())
+StateSampler(; chain=false, batch_n=1, batch_m=0, batch_1=1, Vmu=[0.0], zdenom=0.0, collapsed=CollapsedAdapt()) =
+    StateSampler(chain, batch_n, batch_m, batch_1, Vmu, zdenom, collapsed)
 
 ## hyperparameters of the hierarchical cluster intercepts (Design A, hierarchical = true, Phase
 ## 4d): a_j ~ N(m, diag(tau2)), a_j = (a_d, a_1, a_0); and the Sigma scale r = (r1, r0) of
@@ -157,5 +181,5 @@ GibbsState(; state_data=StateData(), state_dp=StateDP(), state_theta=StateTheta(
 
 ## --------------------------------------------------------------------------- #
 export BlockedWeights, StateDP
-export Theta, NjTheta, StateNjTheta
+export Theta, NjTheta, StateNjTheta, CollapsedAdapt
 export StateData, StateSampler, GibbsState

@@ -66,6 +66,8 @@ include("dpm_ppd.jl")
 include("diagnostics.jl")
 include("effects.jl")
 include("observed_data.jl")
+## the collapsed observed-data move (Phase 4g, option D)
+include("collapsed_move.jl")
 
 ## prior predictive simulation (prior calibration)
 include("prior_predictive.jl")
