@@ -1,7 +1,8 @@
 # bench/phase4g_smoke.jl -- Phase 4g stage 1: a short mixing and timing smoke test of the
 # collapsed move (option D). Not the mixing study (stage 2).
-#   julia --project=. bench/phase4g_smoke.jl [chains] [M] [draws]   (default 4 6000 2000)
-# Data generate_hedonic_data(500, 1234); marginal :common with the defaults (C3 via
+#   julia --project=. bench/phase4g_smoke.jl [chains] [M] [draws] [dgp]   (default 4 6000 2000 base)
+# Data generate_hedonic_data(500, 1234) (dgp = base) or its weak-instrument variant (dgp = z03:
+# gamma = [-1.0, 1.0, 0.3], as in bench/phase4f_mixing.jl); marginal :common with the defaults (C3 via
 # setup_default_priors(raw), R2, hierarchical intercepts, sigma_scale = :hier, collapsed_adapt =
 # 1000); collapsed_move = :none, :outcome, :all with the same seeds (20261127 + c). Each chain saves
 # `draws` draws (thin = M / draws); the first 25% are burn-in. Reports, per move: ESS per 1000 draws
@@ -14,16 +15,18 @@ const CM = CausalMixtures
 chains = length(ARGS) > 0 ? parse(Int, ARGS[1]) : 4
 M = length(ARGS) > 1 ? parse(Int, ARGS[2]) : 6000
 ndraw = length(ARGS) > 2 ? parse(Int, ARGS[3]) : 2000
+dgp = length(ARGS) > 3 ? ARGS[4] : "base"
 const SEED = 20261127
 thin = M ÷ ndraw
 burn = ndraw ÷ 4
 
-data = generate_hedonic_data(500, 1234)
+data = dgp == "base" ? generate_hedonic_data(500, 1234) :
+       dgp == "z03" ? generate_hedonic_data(500, 1234; gamma=[-1.0, 1.0, 0.3]) : error("unknown dgp $dgp")
 raw = CM.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
 pr = setup_default_priors(raw)
 te = data.true_effects
 println("# Phase 4g smoke test: collapsed move off / :outcome / :all\n")
-println("generate_hedonic_data(500, 1234) (sample ATE $(round(te.ate, digits=3))), marginal :common defaults, ",
+println("generate_hedonic_data(500, 1234), dgp = $dgp (sample ATE $(round(te.ate, digits=3))), marginal :common defaults, ",
         "$chains chains x $M sweeps, $ndraw draws saved per chain (thin $thin), first $burn discarded; ",
         "effects(n_g0 = 5); julia $(VERSION), $(Threads.nthreads()) thread(s).\n")
 
