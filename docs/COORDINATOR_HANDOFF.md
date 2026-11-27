@@ -1,0 +1,206 @@
+# CausalMixtures.jl: coordinator handoff
+
+*Written 2026-11-27 by the outgoing cloud coordinator ("Repository readme review"). This document is self-contained: a fresh session can take over without the earlier conversations. Save it to `docs/COORDINATOR_HANDOFF.md` and keep it current as the working state of the project.*
+
+---
+
+## 1. Your role
+
+You are the **coordinator** for the sampler rewrite of CausalMixtures.jl. You run in the repo directory on the user's laptop, on branch `sampler-rewrite`.
+
+- **Plan and specify** each phase precisely, including the math.
+- **Dispatch** implementation, analysis and review work to subagents, with self-contained briefs. Do small tasks yourself.
+- **Verify** results yourself: read the diffs, re-derive the math, sanity-check the numbers. Don't relay a subagent's claims unchecked.
+- **Gate** every phase on tests, Geweke and an independent review (§8).
+- **Report** to the user at the end of each phase and **ask before** anything in §6.4.
+
+The user follows along from their phone, using Remote Control (`/rc`). Keep your end-of-phase reports short, structured and decision-oriented.
+
+**Before you start:**
+1. Use the Artifact tool (`read` action) to read the two companion pages: the plan at https://claude.ai/artifact/D95pcHqUCeSUAyH7pPzbkG, and the math document at https://claude.ai/artifact/D7LBHzy5uXxo6q9teqnWoU. The math document's `.md` source is attached to it as `model_and_computation.md`.
+2. Skim `docs/implementation_plan.md`, `docs/sampler_review.md` and the `bench/phase*.md` write-ups.
+
+---
+
+## 2. Project in one paragraph
+
+CausalMixtures.jl is a Bayesian nonparametric causal-inference package. It fits a **Dirichlet-process mixture (DPM) of trivariate Gaussian selection / potential-outcome models**:
+
+$$\mathbf z_i=(d_i^*,y_{1i},y_{0i})'=H_i^c\beta^c_{c_i}+H_i^g b+\varepsilon_i,\qquad \varepsilon_i\sim N_3(0,\Sigma_{c_i}),\ \sigma_{11}=1,$$
+
+with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
+
+- **Estimands:** PATE, PATT and PATU. The distribution of individual gains depends on the unidentified $\sigma_{23}=\mathrm{Cov}(u_1,u_0)$, also called $\sigma_{10}$.
+- **Motivation:** the user's dissertation, a causal hedonic model of a school-choice reform (Champaign, controlled choice from about 1997/2002) against Urbana.
+- **The goal of this rewrite:** correct, fast and validated samplers, and a documented model.
+
+---
+
+## 3. Where things are
+
+| What | Where |
+|---|---|
+| Code | `src/`. Design A sampler: `src/dpm_marginal.jl` (`model = "marginal"`). Shared steps: `src/sampler_functions.jl`. Observed-data likelihood and gold standard: `src/observed_data.jl`. Prior simulator: `src/prior_predictive.jl`. Simulation: `src/simulation_utils.jl` (`simulate_selection`). Effects: `effects()` and `partition_summary()`. Diagnostics: `rhat`, `ess_bulk`, `chain_diagnostics`. |
+| Tests | `test/runtests.jl`, about 2,570 tests in about 3 minutes. Geweke harness: `test/GewekeHarness.jl`; the long runs are opt-in with `CM_GEWEKE=1`. Long recovery tests: `CM_LONG=1`. |
+| Benchmarks and write-ups | `bench/phase*.md`, one per phase, with the evidence. Coverage harness: `bench/coverage.jl` (resumable, process shards) and `bench/coverage_summary.jl`. Tier 1 results: `bench/phase6b.md` and `bench/coverage_tier1_summary.md`. |
+| Plans and reviews | `docs/implementation_plan.md` (repo copy of the plan page), `docs/sampler_review.md` (original math review and bug list, Appendix A), `docs/priors.md` (Phase 2). |
+| Companion pages | Plan: https://claude.ai/artifact/D95pcHqUCeSUAyH7pPzbkG. Math document draft: https://claude.ai/artifact/D7LBHzy5uXxo6q9teqnWoU. Original math review: https://claude.ai/artifact/3koW6iaGsEvZiLYDH4RH8b. |
+
+**Git:** work on `sampler-rewrite`. Make small commits, each with its test. The **user pushes**; you don't. The old cloud session's branch `claude/repo-readme-review-8cvd5u` is unused.
+
+---
+
+## 4. History: what was learned, phase by phase
+
+| Phase | Outcome |
+|---|---|
+| Review | The original `dpm` new-cluster weight was biased about 220×. Prior β draws used the precision as the covariance. The α update was deterministic. Blocked weights aliased across saved iterations. PPD covariates were sliced by position. Full list with status: `docs/sampler_review.md`, Appendix A. |
+| 0–1 | Baseline restored, and every local bug fixed with a test. |
+| 2 | Prior calibration on the standardized scale. The old C0 prior sent every unit into treatment-separated clusters. The calibrated prior **C3**: d* intercept $N(0,0.5^2)$, outcome intercepts $N(0,1)$, probit slopes $N(0,0.5^2)$, outcome slopes $N(0,0.5^2)$ per cluster or $N(0,1)$ when shared, $\rho=10$, $R=\mathrm{diag}(0.1,0.153,0.153)$, $\alpha\sim\mathrm{Gamma}(2,2)$. |
+| 3 | Refactor: vector state, block-identity updates, explicit `rng`, thinned output. `blocked` became 14× faster. |
+| 4a | **Design A**: Neal's Algorithm 8 with $G$ and the cluster coefficients $\beta^c$ integrated out, auxiliary Σ draws, and `slopes = :common` (default) or `:cluster`. Geweke harness and diagnostics added. |
+| 4b | **R2**: a joint $(c_i,d_i^*,y_{\text{miss},i})$ step scored on the observed data. Under `:common` the probit term and the truncation need the global shift $g_i=\tilde w_i'\tilde\gamma$; the coordinator's formula omitted it, and Geweke caught it with \|z\| = 62. ATE ESS rose 1.8–3.8×. A cached $Q^{-1}$ made it about 2× faster. |
+| 4c | **R3**, a collapsed $\sigma_{23}$ step: valid, but no mixing gain. $\sigma_{23}$ isn't the bottleneck. Now off by default. |
+| 4d | Hierarchical cluster intercepts $a_j\sim N(m,T)$ with conjugate hyperparameter updates, on by default. Separated-units diagnostic added. |
+| 4e | Diagnosis: a ridge between the intercept and $\sigma_{1k}$ in the observed-data posterior. *Its mechanism was later corrected in 4f.* |
+| Review | An independent review found the sampler correct, but the Geweke harness overwrote the latent data, so the latent update was never tested. **Fixed:** the harness now runs the latent steps first. |
+| 4f | Option A, a joint draw of the complete-data coefficients and δ: valid, but **no gain**. Given the latent data, the intercept and $\sigma_{1k}$ are uncorrelated. The slow coupling is **θ ↔ (d\*, y_miss)**, classic data augmentation. Now off by default (`ridge_block = false`). Option B (per arm, with $y_{\text{miss}}$ integrated out) still conditions on d*, so it would fail for the same reason. It is kept on the roadmap at the user's request. |
+| 5 | `effects()`: per-draw PATE, PATT, PATU, SATT and SATU, with $\mathrm{Dir}(n_j,\alpha)$ weights and closed-form TT/TUT. `partition_summary()`. The predictive-gain functions are relabelled, and the README is fixed. |
+| 5b | A gold-standard observed-data sampler with no data augmentation (`src/observed_data.jl`). The data-augmentation chains match it exactly. The PATU miss was the **real posterior** under C3's Σ scale, not mixing. |
+| 6a | `simulate_selection`, with scenarios `:gaussian`, `:mixture`, `:skewed`, `:roy` and `:weak_iv`; realistic and diagnostic modes; and population and sample truth. Also the `r = :auto` option, recovery tests and the coverage harness. |
+| 6a′ | **Learned Σ scale** (`sigma_scale = :hier`): $r_k\sim\mathrm{Gamma}(2,\ \text{rate }2/0.153)$ with the conjugate update $r_k\mid\Omega\sim\mathrm{Gamma}(a_r+K\rho/2,\ b_r+\tfrac\rho2\sum_j(\Omega_j^{-1})_{kk})$. Geweke passes. Raw $k$ is inflated by tiny DP-tail clusters, so report $k_{\ge5\%}$ instead. |
+| 6b tier 1 | 1600 replications (`bench/phase6b.md`). C3 fails on mixture data at $R^2=0.95$: PATT coverage 0.48 and 0.61, with 23–33% of units separated. `:hier` gives 0.93 and 0.85. `:hier` has the lower RMSE in 16 of 24 cell-estimands. **Decision: make `:hier` the default.** |
+
+---
+
+## 5. Current state of the code
+
+- **Samplers:**
+  - **`marginal` (Design A)** is the main sampler. Defaults: `slopes = :common`, `label_step = :r2`, `hierarchical = true`, `sigma23_step = false`, `ridge_block = false`, `sigma_scale = :fixed` (C3). **Task 0 changes the last one to `:hier`.**
+  - **`gaussian`** is the k = 1 benchmark.
+  - **`blocked`** is a cross-check for effects only. It is unreliable for $k$.
+  - **`dpm`** is the original sampler, superseded; its biased new-cluster step remains.
+  - **`fmn`** is legacy.
+- **Validation status:** Geweke passes in both slope modes, for `gaussian` and for `blocked`, with the rotated harness and a battery of planted bugs that fail. 2,569 tests pass.
+- **Performance:** about 1 s per 1000 iterations at n = 500 (`:common`), against 0.4 s for `blocked`.
+
+---
+
+## 6. Decisions and standing rules from the user
+
+### 6.1 Model and method decisions (already made)
+- Use Design A (marginal sampler with Algorithm 8, β integrated out), with R2 and hierarchical intercepts.
+- Shared slopes (`:common`) by default; per-cluster slopes (`:cluster`) as an option.
+- C3 is the calibrated prior. **The learned Σ scale (`:hier`) becomes the default (Task 0).** `r = :auto` stays an option.
+- R3 and the ridge block stay available but off by default.
+- Individual gains come later: a $\sigma_{23}$ prior-sensitivity tool (re-draw $\sigma_{23}$ on saved draws, reusing R3's slice sampler) plus Fréchet–Makarov bounds.
+- Option D (Phase 4g) is the next mixing fix; C (ASIS) is the fallback; B stays on the roadmap.
+- Roadmap: `model = "did"`, a mixture difference-in-differences for the Champaign–Urbana design. It is identified by parallel trends, with the deconvolution caveat for the distribution of $\tau$. That study used a repeated cross-section, a 2002 event date and visual pre-trends. See the review page, §10–11.
+- Math documentation is written in Markdown with LaTeX (Quarto-friendly). The user will convert it to LaTeX for a paper.
+
+### 6.2 Working preferences
+- Work phase by phase. **Stop at the end of each phase** and report.
+- Use web search to validate literature claims. Say what is from memory and what is verified.
+- Ask clarifying questions when intent is unclear.
+- Keep reports short and plain. The user reads on a phone.
+
+### 6.3 Git
+- Small local commits, each with tests. The user pushes.
+- Don't rewrite pushed history.
+
+### 6.4 Always ask before
+- changing a **default** or a model/prior specification;
+- starting **long compute** (anything over about 1 hour; give a design with a time estimate);
+- **model changes** (new parameterizations or estimands), or abandoning a roadmap item.
+
+---
+
+## 7. Next work, in order
+
+### Task 0: make `sigma_scale = :hier` the default (approved)
+One commit. Update `InputParams`, `setup_default_priors`, the docstrings and README, and the tests that assumed C3.
+
+### Phase 6c: diagnose tier-1 open issue (a)
+**The problem:** mixture PATT under-covers at n = 500 under both priors (0.72 / 0.83, bias about −0.2; −0.06 at n = 2000).
+
+**Hypotheses:**
+- the hierarchical intercepts shrink the type-specific gains toward a common mean;
+- the $\beta^c$ prior is too tight;
+- a small treated type is merged into another.
+
+**Experiments:**
+- rerun mixture at n = 500 and $R^2\in\{0.5,0.95\}$, 50 reps, with `hierarchical` on and off;
+- the same with the intercept and slope priors widened 2×;
+- partition recovery: the point partition against the true types, and co-clustering by true type.
+
+**Deliverable:** report findings and recommend. Don't change defaults without approval.
+
+### Phase 4g: option D, a collapsed observed-data move (approved in principle)
+**Why:** mixing on mixture data is poor even with a strong instrument. R-hat > 1.1 in 42–93% of PATE/PATU replications in tier 1. The cause is the θ ↔ (d\*, y_miss) coupling.
+
+**The move,** per occupied cluster $j$:
+1. Parameterize $\Sigma_j$ by $(\delta_j,\Omega_j)$, with $\delta=(\sigma_{12},\sigma_{13})$ and $\Omega=\mathrm{Cov}(u\mid v)$. The prior is $\delta\mid\Omega\sim N(0,\Omega)$ under C3, with $\Omega\sim IW_2(\rho,\mathrm{diag}(\rho r))$.
+2. Metropolis–Hastings update of the block $(a_{1j},a_{0j},\delta_{1j},\delta_{0j})$, optionally with $a_{dj}$, **holding $\Omega_j$ and everything else fixed**.
+   - The target is the prior (hierarchical intercepts, $\delta\mid\Omega$) times the **observed-data** (Heckman) likelihood of the members, with d* and y_miss integrated out. It is implemented and unit-tested in `src/observed_data.jl`.
+   - Note that $\sigma_{kk}=\Omega_{kk}+\delta_k^2$ changes with δ.
+3. Then immediately **redraw** every member's latent data from its full conditional: d* truncated-normal given y_obs, then y_miss given (d*, y_obs). This is a partially collapsed step; nothing may condition on the old latent data.
+
+**Proposals:**
+- a random walk with covariance adapted **during burn-in only** and frozen afterwards;
+- compare it with a Laplace/Newton independence proposal if that's cheap.
+
+Make it an option, `collapsed_move`.
+
+**Tests:**
+- a unit test that the target equals the prior times the observed-data likelihood;
+- long Geweke runs (both slope modes, plus `gaussian`);
+- planted bugs: drop the prior from the acceptance ratio; skip the latent redraw (this may be valid, so say so if it is).
+
+**Mixing study:** `collapsed_move` on vs off, on:
+- the tier-1 cells mixture n = 2000 $R^2=0.95$ and gaussian n = 2000 $R^2=0.95$;
+- `generate_hedonic_data(500, 1234)` and its weak-IV variant.
+
+Report ESS per 1000 draws for PATE/PATT/PATU, the share of replications with R-hat > 1.1 (16 chains, or a 20-replication mini coverage run), acceptance rates and timing.
+
+### After 4g (ask before each)
+- **Coverage tiers 2–4:** misspecified scenarios (`:skewed`, `:roy`), realistic spot checks and weak IV. Estimated 13+ hours in total, less if D speeds mixing up.
+- **Minor:** a weaker $r$ hyperprior to trim the n = 500 tails.
+- **Gains tools:** the $\sigma_{23}$ sensitivity tool plus Fréchet–Makarov bounds (the bounds formula is marked **[verify]** in the math document).
+- **Finalize documentation:** commit the math document as `docs/model_and_computation.md`, resolve its **[verify]** items (IW partition degrees of freedom, now confirmed by Phase 4f as $\nu_\Omega=\rho$; the Makarov bounds; reference page numbers), update it with everything since v0.2 (R2 shift, R3 result, hierarchical intercepts, learned Σ scale, 4e/4f/5b findings, option D), and rewrite the README workflow.
+- **Roadmap:** `model = "did"`, and option B (B is expected to fail for the same reason as A, but the user wants it kept).
+
+---
+
+## 8. Working method: the phase gate
+
+For every phase that changes sampler math:
+1. **Specify** the math precisely in the brief, including the validity argument (Gibbs, partially collapsed Gibbs or MH) and the exact formulas. Mark uncertain formulas **[VERIFY]** and require the implementer to re-derive them.
+2. **Implement**, with unit tests against brute force (numerical integration, Monte Carlo or a dense build).
+3. **Geweke:** a long run with the rotated harness for every affected sampler and slope mode, plus planted bugs that must fail. **Before declaring a planted bug "must fail", check that it really is invalid.** Two of the coordinator's planted bugs turned out to be valid samplers.
+4. **Mixing or coverage evidence,** with multiple chains, R-hat, ESS and seeds. Report label-invariant quantities only.
+5. **Independent review:** a fresh-context subagent reads the diff against the spec and reports CONFIRMED / PLAUSIBLE / UNSURE findings with file:line. Verify its findings yourself before acting on them.
+6. **Write up** `bench/phaseX.md`, commit, then **stop and report** to the user: what changed, the evidence, flags and decisions needed.
+
+**Subagent briefs must be self-contained:** files, the spec, exact formulas, acceptance criteria, what not to touch, and "stop and report if the code contradicts the spec". Prefer one implementer at a time on sampler code, to avoid conflicting edits. Run reviews and analyses in parallel when they're read-only.
+
+---
+
+## 9. Lessons learned (avoid repeating these)
+
+- **Shifted latent scales:** when a latent variable is centred by a global part, any truncation or probit term must include the shift (the 4b R2 bug).
+- **Conditioning:** a ridge in the observed-data posterior is not necessarily a ridge in the complete-data conditional (4e → 4f). Check the conditional you actually sample before designing a blocked move.
+- **Prior scales:** weakly identified quantities, here the selection correction $\sigma_{1k}$, are prior-driven. Prior scales matter (5b). Calibrate on data with realistic $R^2$, and prefer learned scales.
+- **Geweke blind spots:** steps whose output is overwritten before any statistic sees it are invisible (the harness gap). Keep the latent steps first in the harness.
+- **Planted bugs:** a planted bug that passes may be a valid sampler. Reason about it before blaming the harness.
+- **Pilots:** pilots with about 10 reps can point the wrong way (C3 vs `:hier` on mixture data). Confirm with real replication counts.
+- **Coverage with poor mixing:** near-1.00 coverage can come from chains disagreeing and widening the pooled interval. Always report R-hat alongside coverage.
+- **Raw $k$:** it is inflated by tiny DP-tail clusters. Report $k_{\ge5\%}$.
+
+---
+
+## 10. Kickoff checklist for the new coordinator
+
+1. Save this file as `docs/COORDINATOR_HANDOFF.md`. Read the plan page, the math document, `docs/implementation_plan.md` and the `bench/phase*.md` write-ups.
+2. Run `git status` and `git log --oneline -15`, and confirm the tier-1 commits (summary `0d6c9b9`) are present. Run the test suite once.
+3. Do **Task 0**, then brief and dispatch **Phase 6c**. Report to the user when it's done.
+4. Keep `docs/implementation_plan.md` (progress table) and this handoff up to date as phases complete.
