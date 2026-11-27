@@ -1,18 +1,20 @@
-# bench/phase4g_mixing_summary.jl -- summarize bench/phase4g_mixing.jl output (all files starting
-# with the given base name) as Markdown.
-#   julia --project=. bench/phase4g_mixing_summary.jl [bench/phase4g_mixing.csv]
+# bench/phase4g_mixing_summary.jl -- summarize bench/phase4g_mixing.jl output as Markdown: every <base>.csv and <base>.shard<i>.csv of each argument (default
+# bench/phase4g_mixing.csv), so runs of different arms on the same data can be combined.
+#   julia --project=. bench/phase4g_mixing_summary.jl [out1.csv out2.csv ...]
 using Statistics, Printf
 
-outfile = length(ARGS) > 0 ? ARGS[1] : "bench/phase4g_mixing.csv"
-base = replace(outfile, r"\.csv$" => "")
-dir, bn = dirname(base), basename(base)
+outfiles = length(ARGS) > 0 ? ARGS : ["bench/phase4g_mixing.csv"]
 hdr, rows = String[], Vector{Vector{String}}()
-for f in readdir(isempty(dir) ? "." : dir; join=true)
-    (startswith(basename(f), bn) && endswith(f, ".csv")) || continue
-    ls = readlines(f)
-    isempty(ls) && continue
-    global hdr = split(ls[1], ",")
-    append!(rows, [String.(split(l, ",")) for l in ls[2:end] if !isempty(l)])
+for outfile in outfiles
+    base = replace(outfile, r"\.csv$" => "")
+    dir, bn = dirname(base), basename(base)
+    for f in readdir(isempty(dir) ? "." : dir; join=true)
+        occursin(Regex("^" * bn * raw"(\.shard\d+)?\.csv$"), basename(f)) || continue
+        ls = readlines(f)
+        isempty(ls) && continue
+        global hdr = split(ls[1], ",")
+        append!(rows, [String.(split(l, ",")) for l in ls[2:end] if !isempty(l)])
+    end
 end
 col = Dict(h => i for (i, h) in enumerate(hdr))
 g(r, k) = r[col[k]]
@@ -25,11 +27,12 @@ r0 = first(rows)
 println("# Phase 4g stage 2 (A): collapsed move off vs on, coverage-style\n")
 println("n = $(g(r0, "n")), r2 = $(g(r0, "r2")), iv = $(g(r0, "iv")), diagnostic = $(g(r0, "diagnostic")); ",
         "$(length(rows) ÷ 3) tasks; $(Int(num(r0, "ndraws"))) post-burn-in draws per task (4 chains). ",
-        "Coverage of the population truth; MC se in parentheses.\n")
+        "Coverage of the population truth; MC se in parentheses. Trapped: R-hat > 1.2 with separated share > 0.04 ",
+        "(a chain stuck in a separated cluster; Phase 4g stage 2).\n")
 sel(sc, arm, est) = [r for r in rows if g(r, "scenario") == sc && g(r, "arm") == arm && g(r, "estimand") == est]
 
-println("| Scenario | Estimand | Arm | Reps | Coverage | Bias | Width | RMSE | R-hat > 1.1 | ESS/1000 median (min) | Acceptance | λ | s / task |")
-println("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+println("| Scenario | Estimand | Arm | Reps | Coverage | Bias | Width | RMSE | R-hat > 1.1 | ESS/1000 median (min) | Trapped | Acceptance | λ | s / task |")
+println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for sc in scs, est in ests, arm in arms
     rs = sel(sc, arm, est)
     isempty(rs) && continue
@@ -38,9 +41,10 @@ for sc in scs, est in ests, arm in arms
     bias = num.(rs, "bias_pop")
     ess = 1000 .* num.(rs, "ess_bulk") ./ num.(rs, "ndraws")
     acc, lam = num.(rs, "acc"), num.(rs, "lambda")
-    @printf("| %s | %s | %s | %d | %.2f (%.2f) | %+.3f | %.3f | %.3f | %.2f | %.1f (%.1f) | %s | %s | %.0f |\n",
+    trapped = count((num.(rs, "rhat") .> 1.2) .& (num.(rs, "sep_share") .> 0.04))
+    @printf("| %s | %s | %s | %d | %.2f (%.2f) | %+.3f | %.3f | %.3f | %.2f | %.1f (%.1f) | %d | %s | %s | %.0f |\n",
             sc, uppercase(est), arm, m, cov, se, mean(bias), mean(num.(rs, "width")), sqrt(mean(bias .^ 2)),
-            mean(num.(rs, "rhat") .> 1.1), median(ess), minimum(ess),
+            mean(num.(rs, "rhat") .> 1.1), median(ess), minimum(ess), trapped,
             all(isnan, acc) ? "—" : @sprintf("%.2f", mean(acc)), all(isnan, lam) ? "—" : @sprintf("%.2f", mean(lam)),
             mean(num.(rs, "secs")))
 end

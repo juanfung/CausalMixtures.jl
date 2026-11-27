@@ -5,13 +5,14 @@
 #   OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/phase4g_mixing.jl key=value ...
 # keys: scenario=mixture,gaussian  n=2000  r2=0.95  iv=1  diagnostic=true  arms=none,outcome
 #       reps=20  chains=4  M=6000  draws=2000  n_g0=5  seed=20261127  out=bench/phase4g_mixing.csv
-#       shard=1/1
+#       shard=1/1  J=20 (initial clusters: setup_default_priors(raw; J))  repset= (comma list of reps;
+#       default 1:reps)
 # Model: marginal, :common, defaults (C3 via setup_default_priors(raw), hierarchical intercepts,
 # sigma_scale = :hier, collapsed_adapt = 1000); arm = collapsed_move (:none or :outcome / :all).
 # Burn-in: the first 25% of saved draws. One CSV row per (task, estimand) for PATE / PATT / PATU,
 # with the move's post-adaptation acceptance and frozen lambda (means over chains) and seconds.
-# Resumable as bench/coverage.jl: finished (scenario, rep, arm) triples in any file starting with
-# <out>'s base name are skipped.
+# Resumable: finished (scenario, rep, arm) triples in <out> or its shards (<base>.shard<i>.csv) are
+# skipped.
 using CausalMixtures, Random, Statistics, Printf
 const CM = CausalMixtures
 
@@ -24,6 +25,8 @@ iv = parse(Float64, get(ARGD, "iv", "1"))
 diagnostic = parse(Bool, get(ARGD, "diagnostic", "true"))
 arms = Symbol.(lst("arms", "none,outcome"))
 reps = parse(Int, get(ARGD, "reps", "20"))
+repset = haskey(ARGD, "repset") ? parse.(Int, lst("repset", "")) : collect(1:reps)
+J0 = parse(Int, get(ARGD, "J", "20"))
 chains = parse(Int, get(ARGD, "chains", "4"))
 M = parse(Int, get(ARGD, "M", "6000"))
 ndraws = parse(Int, get(ARGD, "draws", "2000"))
@@ -40,7 +43,7 @@ const HEADER = "scenario,n,r2,iv,diagnostic,rep,arm,seed,estimand,mean,lo,hi,wid
 done = Set{Tuple{String,Int,String}}()
 dir, bn = dirname(base), basename(base)
 for f in readdir(isempty(dir) ? "." : dir; join=true)
-    (startswith(basename(f), bn) && endswith(f, ".csv")) || continue
+    occursin(Regex("^" * bn * raw"(\.shard\d+)?\.csv$"), basename(f)) || continue
     for line in Iterators.drop(eachline(f), 1)
         fl = split(line, ",")
         length(fl) < 7 && continue
@@ -49,7 +52,7 @@ for f in readdir(isempty(dir) ? "." : dir; join=true)
 end
 isfile(outfile) || open(io -> println(io, HEADER), outfile, "w")
 ## rep-major order, arms adjacent, so a partial run still has paired tasks
-alltasks = [(sc, rep, arm) for rep in 1:reps for sc in scenarios for arm in arms]
+alltasks = [(sc, rep, arm) for rep in repset for sc in scenarios for arm in arms]
 tasks = [t for (k, t) in enumerate(alltasks) if (k - 1) % nshard == shard - 1 && !((String(t[1]), t[2], String(t[3])) in done)]
 println("phase4g_mixing: $(length(alltasks)) tasks, $(length(tasks)) to run in shard $shard/$nshard -> $outfile (seed0 = $seed0)")
 flush(stdout)
@@ -61,7 +64,7 @@ function run_task(sc, rep, arm)
     seed = dataseed(sc, rep)
     s = simulate_selection(n; scenario=sc, r2=r2, iv=iv, diagnostic=diagnostic, rng=Xoshiro(seed))
     raw = CM.RawData(s.formulas.formula_y, s.formulas.formula_d, s.df)
-    pr = setup_default_priors(raw)
+    pr = setup_default_priors(raw; J=J0)
     effs, ks, seps, acc, acca, lam = CM.Effects[], Float64[], Float64[], Float64[], Float64[], Float64[]
     t = @elapsed for ch in 1:chains
         p = CM.InputParams(M=M, thin=max(1, M ÷ ndraws), scale_data=(true, true), verbose=false,
