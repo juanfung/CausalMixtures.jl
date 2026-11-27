@@ -9,7 +9,10 @@
 #   N  = hierarchical = false, C3 priors;
 #   HW = hierarchical = true, coefficient priors 2x wider in sd:
 #        setup_default_priors(raw; sd_intercept = 2, sd_intercept_d = 1, sd_probit = 1, sd_outcome = 2);
-#   NW = hierarchical = false, the same widened priors.
+#   NW = hierarchical = false, the same widened priors;
+#   HD = hierarchical = true, only the selection-intercept prior widened (sd_intercept_d = 1; the
+#        outcome intercepts and all slopes keep C3): isolates the cluster propensities (coordinator, after
+#        the pilot: HW helped at r2 = 0.5 but made r2 = 0.95 unmixable).
 # Run settings as tier 1: 4 chains x M = 6000, thin = M / draws (2000 saved draws per chain), first 25%
 # of each chain discarded, effects(...; n_g0 = 5); plus latent_thin = M / ldraws (200 saved latent
 # data / label draws per chain; the same 25% discarded).
@@ -68,7 +71,7 @@ shard, nshard = parse.(Int, split(get(ARGD, "shard", "1/1"), "/"))
 outfile = get(ARGD, "out", "bench/phase6c.csv")
 const BASE = replace(outfile, r"\.csv$" => "")
 nshard > 1 && (outfile = "$(BASE).shard$(shard).csv")
-all(a -> a in ("H", "N", "HW", "NW"), ARMS) || error("arms must be among H, N, HW, NW")
+all(a -> a in ("H", "N", "HW", "NW", "HD"), ARMS) || error("arms must be among H, N, HW, NW, HD")
 
 const ESTP = ("pate", "patt", "patu")
 const ESTS = ("satt", "satu")
@@ -158,14 +161,14 @@ nanmean(x) = (y = filter(!isnan, collect(x)); isempty(y) ? NaN : mean(y))
 
 function run_task(r2, rep, arm)
     seed = dataseed(r2, rep)
-    hier = arm in ("H", "HW")
+    hier = arm in ("H", "HW", "HD")
     wide = arm in ("HW", "NW")
     local s, e, cols, csatt, satt_ident
     t = @elapsed begin
         s = simulate_selection(N; scenario=SC, r2=r2, iv=IV, diagnostic=DIAG, rng=Xoshiro(seed))
         raw = CM.RawData(s.formulas.formula_y, s.formulas.formula_d, s.df)
         pri = wide ? setup_default_priors(raw; sd_intercept=2.0, sd_intercept_d=1.0, sd_probit=1.0, sd_outcome=2.0) :
-                     setup_default_priors(raw)
+              arm == "HD" ? setup_default_priors(raw; sd_intercept_d=1.0) : setup_default_priors(raw)
         p = CM.InputParams(M=M, thin=max(1, M ÷ NDRAWS), latent_thin=max(1, M ÷ LDRAWS), scale_data=(true, true),
                            verbose=false, model="marginal", slopes=:common, hierarchical=hier, sigma_scale=:hier)
         d = s.df.D_obs

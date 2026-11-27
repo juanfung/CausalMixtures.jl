@@ -32,7 +32,7 @@ for f in readdir(isempty(dir) ? "." : dir; join=true)
     end
 end
 isempty(rows) && error("no rows for $base")
-const ARMORDER = ["H", "N", "HW", "NW"]
+const ARMORDER = ["H", "N", "HW", "NW", "HD"]
 r2s = sort(unique(r["r2"] for r in rows))
 arms = [a for a in ARMORDER if any(r -> r["arm"] == a, rows)]
 sub(r2, arm) = [r for r in rows if r["r2"] == r2 && r["arm"] == arm]
@@ -43,8 +43,8 @@ fmt(x, d=3) = isnan(x) ? "—" : string(round(x; digits=d))
 pm(x) = isnan(x) ? "—" : @sprintf("%+.3f", x)
 
 println("# Phase 6c summary: $(bn)\n")
-println("Mixture, diagnostic, n = 500, iv = 1. Arms: H = hierarchical (C3, tier 1's :hier), N = non-hierarchical, ",
-        "HW / NW = the same with coefficient priors 2x wider in sd. Common data and chain seeds across arms. ",
+println("Mixture, diagnostic, n = $(rows[1]["n"]), iv = 1. Arms: H = hierarchical (C3, tier 1's :hier), N = non-hierarchical, ",
+        "HW / NW = the same with coefficient priors 2x wider in sd; HD = H with only the selection-intercept prior widened (sd 0.5 -> 1). Common data and chain seeds across arms. ",
         "$(length(rows)) tasks.\n")
 
 println("## 1. Population estimands\n")

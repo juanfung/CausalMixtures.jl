@@ -18,8 +18,11 @@ REPS=${REPS:-50}
 OUT=${OUT:-bench/phase6c.csv}
 BASE=${OUT%.csv}
 NAME=$(basename "$BASE")
-COMMON="r2=0.5,0.95 arms=H,N,HW,NW reps=$REPS n=500 chains=4 M=6000 draws=2000 ldraws=200 n_g0=5 seed=20261127"
-echo "$(date '+%F %T') start $NAME: REPS = $REPS, K = $K"
+R2=${R2:-0.5,0.95}
+ARMS=${ARMS:-H,N,HW,NW}
+N=${N:-500}
+COMMON="r2=$R2 arms=$ARMS reps=$REPS n=$N chains=4 M=6000 draws=2000 ldraws=200 n_g0=5 seed=20261127"
+echo "$(date '+%F %T') start $NAME: R2 = $R2, ARMS = $ARMS, N = $N, REPS = $REPS, K = $K"
 i=1
 while [ "$i" -le "$K" ]; do
     OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/phase6c.jl $COMMON out=$OUT shard=$i/$K \
