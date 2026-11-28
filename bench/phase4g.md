@@ -29,7 +29,7 @@ Recorded 2026-11-27 on an Apple M2, Julia 1.12.0, with single-threaded processes
 
 ## Results
 
-### Gaussian DGP and hedonic data: a clean 2–6× gain
+### Gaussian DGP and hedonic data: a 2–6× ESS gain (one gaussian rep trapped in every arm; see the critique below)
 
 **(A), gaussian, n = 2000** (`bench/phase4g_mixing_summary.md`):
 
@@ -42,7 +42,7 @@ Recorded 2026-11-27 on an Apple M2, Julia 1.12.0, with single-threaded processes
 | Seconds per task | 397 | 421 (+6%) |
 | Acceptance, λ | — | 0.31, 1.31 |
 
-**PATT under-coverage (0.65) is the posterior, not mixing.** It is the same in both arms, and only
+**PATT under-coverage (0.65): withdrawn as a finding; see the critique below.** It is the same in both arms, and only
 1 rep of 20 has R-hat > 1.1. The intervals are about half as wide as the across-rep spread. This
 matches tier 1's flagged gaussian r2 = 0.95 PATT cells (0.87–0.91), here on the diagnostic DGP.
 It is outside 4g; noted for the coverage tiers.
@@ -120,7 +120,7 @@ The move does not cause the trap, but once trapped it holds the chain there long
 
 1. **The move is correct.** Stage 1 established this: Geweke passes in all four configurations,
    and the planted bugs are caught. Stage 2 found no sign against it.
-2. **Where the posterior is unimodal it gives 2–6× effect ESS:** the gaussian DGP and the hedonic
+2. **Where the posterior is (mostly) unimodal it gives 2–6× effect ESS:** the gaussian DGP and the hedonic
    data (one effective cluster).
    - The extra time is 6% in (A), 14–17% in (B) and 25% in the stage-1 smoke test.
    - There, `:outcome` is ahead of `:all`: on base hedonic 2.2–2.6× against 1.9–2.5×, on z03
@@ -151,3 +151,61 @@ The move does not cause the trap, but once trapped it holds the chain there long
   (A), 20 reps, to confirm the unimodal gain and coverage there.
 - **Then** re-test `sd_intercept_d = 1` with option D (the plan agreed after 6c), using `:all`.
   Track trapped reps as their own outcome.
+
+## Critique and corrections (2026-11-27, after the write-up)
+
+A fresh-context critic recomputed everything from the CSVs (plan critique, phase gate step 0, added
+after this study). The tables above match the CSVs; the interpretation was too strong.
+
+**Mixture trap counts are not significant and not robust:**
+- Off vs `:all`, paired: 5 vs 1 discordant reps, exact McNemar p = 0.22.
+- Under nearby criteria, off / `:outcome` / `:all`:
+
+  | Criterion | off | `:outcome` | `:all` |
+  |---|---|---|---|
+  | PATE R-hat > 1.2 | 6 | 8 | 3 |
+  | PATE R-hat > 1.1 | 6 | 8 | 5 |
+  | Any estimand R-hat > 1.1 | 11 | 8 | 7 |
+
+- Under `:all`, reps 6, 9 and 18 are stuck (PATE R-hat 1.18 / 1.18 / 1.33). They miss the count
+  only because their separated share is under the 0.04 cut.
+- The trapped sets barely overlap (off ∩ `:all` = {7}), so trapping is mostly chance at the chain
+  level, and common random numbers buy little pairing.
+- The only near-significant contrast is `:all` vs `:outcome` (8 vs 1 discordant, p = 0.07).
+- The "best RMSE" result is noise: paired Δ|bias| is −0.014 ± 0.015.
+
+**Mechanism, alternative explanation:**
+- The proposal covariance λ²(n_j Cinv + P_prior)⁻¹ scales the steps of a 518-unit cluster by
+  1/√n_j. That cluster has no treated units, so it carries no information on a_1, δ_1, or (under
+  `:all`) a_d. That alone can explain why the move holds the trap.
+- The claim that `:all` frees the separated cluster's a_d is not shown.
+- The escape test is one continuation per arm.
+- The delay and J = 1 tests were run on preselected reps, so regression to the mean confounds them.
+- The d-sorted state may be a real minor posterior mode, a few percent of the mass. It should be
+  weighted correctly, not removed.
+
+**Gaussian DGP:**
+- Rep 19 is trapped in every arm: PATE R-hat 1.59 / 1.56 / 1.58, separated share 0.042, and a PATT
+  interval width of 1.8. So the trap is not specific to mixtures.
+- **PATT 0.65 is not established as the posterior.** Tier 1's identical cell (100 reps) covers
+  0.91, with sd(bias) 0.0104 against 0.0166 here, excluding rep 19.
+  - The code is unchanged: `bench/coverage.jl` at HEAD reproduces tier-1 gaussian reps 1 and 2 bit
+    for bit (posterior mean, width, R-hat, ESS).
+  - So the gap comes from these 20 datasets. 20 reps cannot measure coverage, and tier 1's 0.91 is
+    the better estimate.
+- Open: `effects()` PATT averages over the sample's treated X (src/effects.jl:168–173), which is
+  neither the population PATT nor the SATT.
+
+**Gaussian `:all` check** (run after the critique; same data and chain seeds):
+
+| | `:outcome` vs off | `:all` vs off |
+|---|---|---|
+| Paired ESS ratio, PATE / PATT / PATU (median) | 2.42 / 2.19 / 2.59 | 2.25 / 1.87 / 2.28 |
+| Coverage and bias | unchanged | unchanged (\|Δbias\| ≤ 0.002) |
+| Rep 19 | still trapped | still trapped |
+
+**Revised conclusions:**
+- The unimodal ESS gain stands, for both variants.
+- Neither variant has been shown to reduce trapping.
+- The `:all` default is not supported by stage 2 alone. Fold the decision into the next coverage
+  run, with decision rules stated in advance.
