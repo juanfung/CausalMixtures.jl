@@ -209,3 +209,23 @@ after this study). The tables above match the CSVs; the interpretation was too s
 - Neither variant has been shown to reduce trapping.
 - The `:all` default is not supported by stage 2 alone. Fold the decision into the next coverage
   run, with decision rules stated in advance.
+
+**Replicated trap diagnostics** (`bench/phase4g_trap_repeat.jl`, `bench/phase4g_trap_repeat_summary.md`).
+Mixture rep 1, chain 3; 10 continuations per arm, with seeds shared across arms; each move arm
+gets a fresh proposal adapted over its first 1000 sweeps.
+
+| Arm | Escape from the trapped state within 6000 sweeps | Entry: still separated over sweeps 1001–2000 (from sweep 25) |
+|---|---|---|
+| off | 2 / 10 | 3 / 10 |
+| `:outcome` | 5 / 10 | 4 / 10 |
+| `:all` | 5 / 10 | 4 / 10 |
+
+- All 30 entry continuations pass a separated share of 0.10 at some point.
+- Escapes take 600–5500 sweeps.
+- **The earlier single-run claim that the move holds trapped chains longer is not supported.** If
+  anything, both variants escape more often (5 vs 2 of 10; Fisher p ≈ 0.35).
+- No arm changes how often chains enter the trap.
+- So the d-sorted state is a metastable region of the base sampler, with residence times of
+  thousands of sweeps. Option D neither causes nor cures it. A fix needs a different move (a
+  split–merge or label move on d-sorted clusters), or more chains and sweeps. If it is a genuine
+  minor mode, it needs correct weighting.
