@@ -52,8 +52,8 @@ interpretations of the brief's rules are stated in its header:
 | Harm flags | 1, off-target: mixture 2000 r2 0.95 PATU RMSE ratio 1.52 (5% bound 1.04) | 0 |
 | **Rule** | **PASS** | **FAIL**, on one ESS ratio: 1.49 against the 1.5 threshold |
 
-**`:all` lowers the stuck rate significantly** in this run: 13 points pooled, and 20–27 points in
-the mixture cells that get stuck most. In 4g, 20 reps and 10 continuations could not detect this.
+**`:all` lowers the stuck rate significantly**, by 13 points pooled. Per the critique below, this is
+fewer R-hat failures through higher ESS, not a fix for the separation trap.
 
 ### Rule 2: `sd_intercept_d = 1`, decided within each move level
 
@@ -82,7 +82,7 @@ the mixture cells that get stuck most. In 4g, 20 reps and 10 continuations could
   sd benefit:
   - PATT coverage 0.83 → 0.94 and 0.86 → 0.94;
   - bias −0.21 → −0.10 and −0.17 → −0.04.
-- **HD's stuck rate is not above C's in any cell:** 0.06 → 0.01, 0.34 → 0.33, 0.70 → 0.57,
+- **HD's stuck rate is not above C's in any mixture cell** (gaussian r2 0.5: 0.01 → 0.02): 0.06 → 0.01, 0.34 → 0.33, 0.70 → 0.57,
   0.50 → 0.38, 0.01 → 0.02, 0.04 → 0.02. The move offsets the sd prior's mixing cost.
 - **The sd rule's stuck comparison is HD vs D,** which charges sd = 1 for not keeping all of the
   move's gain.
@@ -95,3 +95,40 @@ the mixture cells that get stuck most. In 4g, 20 reps and 10 continuations could
   0.06, but it is below nominal.
 - **The `:all` vs `:outcome` gap on weak-instrument hedonic data** still needs the planned
   multi-seed z03 check before `:all` becomes a default for `gaussian`-model users.
+
+## Write-up critique (2026-12-03), as adopted
+
+A fresh-context critic recomputed everything independently. The numbers, the data assembly and the
+rule verdicts are confirmed. Qualifications:
+
+1. **The move's stuck-rate gain is a mixing gain, not a trap fix.**
+   - Stuck is almost an ESS threshold: every stuck rep has min(PATE, PATU) ESS < 40.
+   - Trapping (R-hat > 1.2 and some chain's separated share > 0.10), HD vs H over 350 pairs: 0.149
+     vs 0.171, p = 0.36. Any chain's separated share > 0.10: 0.257 vs 0.28.
+   - The stuck drop is in reps with no separated chain (0.174 → 0.109, p = 0.004).
+   - This agrees with Phase 4g.
+2. **The D-vs-C pass depends on a reading of the brief.**
+   - The script takes the gaussian cells as the move's harm-flag targets. If mixture 2000 r2 0.95
+     ("the trap cell") counted as a target, its one flag would fail the move.
+   - With a two-sided bootstrap bound, that flag disappears.
+   - The sd = 1 move failure (ESS 1.49 against 1.5; 90% CI 1.41–1.57) is a coin flip.
+   - Mixture 2000 r2 0.95 PATU RMSE is above C in all three arms (1.46–1.71), so arm C is unusually
+     good there.
+3. **Cost:** `:all` adds 10–13% time per task (H → HD within the run), not the assumed 7%. On
+   mixtures, the PATT ESS gain (1.08–1.26×) roughly cancels against that time.
+4. **HD vs C is a hypothesis, not a result.**
+   - It has fewer stuck reps (−0.054, upper bound −0.009).
+   - It has more separated chains (0.42 vs 0.36 on reps 101–150 of mixture 500 r2 0.95).
+   - It needs its own pre-registered test, judged on trapped rate and mixture 2000 PATU RMSE as
+     well as stuck rate.
+5. **Scope:** `collapsed_move`'s default covers both `marginal` and `gaussian` (`src/gibbsinput.jl:118`),
+   but 6d tested only `marginal`. On gaussian-model hedonic data, `:outcome` beat `:all` in the one
+   z03 run.
+
+**Recommended decision** (for the user):
+- Adopt `collapsed_move = :all` as the default for `model = "marginal"` only, and keep
+  `sd_intercept_d = 0.5`.
+- Basis: the pre-stated rule plus a 1.6–2.3× ESS gain at about 11% more time.
+- Describe it as higher ESS and fewer R-hat failures, not a trap fix.
+- Leave `gaussian` unchanged until a multi-seed hedonic z03 check.
+- Do not adopt `sd_intercept_d = 1`. Test HD vs C separately if it is wanted.

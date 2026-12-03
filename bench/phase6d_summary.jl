@@ -161,7 +161,7 @@ for (anew, abase, lvl) in (("D", "C", "0.5"), ("HD", "H", "1"))
     niok = s.ub < 0.05
     @printf("Stuck rate, mixture cells pooled (%d paired reps): difference %+.3f (se %.3f), upper bound %+.3f; ", s.n, s.m, s.se, s.ub)
     @printf("one-sided p (better) %.3f. Non-inferiority: **%s**%s\n\n", s.pbetter, niok ? "pass" : "FAIL",
-            s.pbetter < 0.05 ? "; significant trap benefit" : "")
+            s.pbetter < 0.05 ? "; significant stuck-rate reduction" : "")
     hok = harm_table(anew, abase, (c, e) -> !ismix(c))
     move_pass[lvl] = essok && niok && hok
     println("**Move rule at sd = $lvl: $(move_pass[lvl] ? "PASS" : "FAIL")**\n")

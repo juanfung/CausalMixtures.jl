@@ -91,7 +91,7 @@ ESS ≥ 1.5 in every gaussian cell × estimand: **pass**
 
 Mixture cells, ESS ratio (for information): mixture 500 r2=0.5 1.51/1.11/1.74; mixture 500 r2=0.95 1.39/1.24/1.81; mixture 2000 r2=0.95 1.27/1.26/1.53; mixture 2000 r2=0.5 1.84/1.15/1.71
 
-Stuck rate, mixture cells pooled (350 paired reps): difference -0.134 (se 0.028), upper bound -0.088; one-sided p (better) 0.000. Non-inferiority: **pass**; significant trap benefit
+Stuck rate, mixture cells pooled (350 paired reps): difference -0.134 (se 0.028), upper bound -0.088; one-sided p (better) 0.000. Non-inferiority: **pass**; significant stuck-rate reduction
 
 | Cell | Estimand | Coverage loss | McNemar b / c, p | RMSE ratio (5% lower bound) | Flag |
 |---|---|---|---|---|---|
@@ -129,7 +129,7 @@ ESS ≥ 1.5 in every gaussian cell × estimand: **FAIL**
 
 Mixture cells, ESS ratio (for information): mixture 500 r2=0.5 1.57/1.08/1.75; mixture 500 r2=0.95 1.33/1.22/1.73; mixture 2000 r2=0.95 1.43/1.14/1.52; mixture 2000 r2=0.5 1.63/1.12/1.51
 
-Stuck rate, mixture cells pooled (350 paired reps): difference -0.123 (se 0.027), upper bound -0.078; one-sided p (better) 0.000. Non-inferiority: **pass**; significant trap benefit
+Stuck rate, mixture cells pooled (350 paired reps): difference -0.123 (se 0.027), upper bound -0.078; one-sided p (better) 0.000. Non-inferiority: **pass**; significant stuck-rate reduction
 
 | Cell | Estimand | Coverage loss | McNemar b / c, p | RMSE ratio (5% lower bound) | Flag |
 |---|---|---|---|---|---|
