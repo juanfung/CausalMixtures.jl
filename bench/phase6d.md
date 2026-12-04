@@ -93,8 +93,8 @@ fewer R-hat failures through higher ESS, not a fix for the separation trap.
   and slow label mixing.
 - **Mixture n = 2000 r2 0.5 PATT coverage** is 0.80–0.85 in every arm. With 40 reps the MC se is
   0.06, but it is below nominal.
-- **The `:all` vs `:outcome` gap on weak-instrument hedonic data** still needs the planned
-  multi-seed z03 check before `:all` becomes a default for `gaussian`-model users.
+- **The `:all` vs `:outcome` gap on weak-instrument hedonic data** (one dataset, `model =
+  "marginal"`) needs a multi-seed z03 check.
 
 ## Write-up critique (2026-12-03), as adopted
 
@@ -122,13 +122,29 @@ rule verdicts are confirmed. Qualifications:
    - It needs its own pre-registered test, judged on trapped rate and mixture 2000 PATU RMSE as
      well as stuck rate.
 5. **Scope:** `collapsed_move`'s default covers both `marginal` and `gaussian` (`src/gibbsinput.jl:118`),
-   but 6d tested only `marginal`. On gaussian-model hedonic data, `:outcome` beat `:all` in the one
-   z03 run.
+   but 6d tested only `marginal`. On the one weak-IV hedonic dataset (z03), `:outcome` beat `:all`.
+   *Correction (2026-12-03, coordinator):* that z03 run used `model = "marginal"`
+   (`bench/phase4g_smoke.jl`), not the gaussian model, as this point first said. So the z03 gap
+   bears on the marginal default. The gaussian model has no mixing evidence for the move at all.
 
 **Recommended decision** (for the user):
 - Adopt `collapsed_move = :all` as the default for `model = "marginal"` only, and keep
   `sd_intercept_d = 0.5`.
 - Basis: the pre-stated rule plus a 1.6–2.3× ESS gain at about 11% more time.
 - Describe it as higher ESS and fewer R-hat failures, not a trap fix.
-- Leave `gaussian` unchanged until a multi-seed hedonic z03 check.
+- Leave the `gaussian` model at `:none`: it is untested beyond validity checks.
+- Run a multi-seed hedonic z03 check of `:all` vs `:outcome` (`model = "marginal"`).
 - Do not adopt `sd_intercept_d = 1`. Test HD vs C separately if it is wanted.
+
+## The user's decision (2026-12-03)
+
+- **Adopt `collapsed_move = :all` as the default for `model = "marginal"`.** Keep `sd_intercept_d = 0.5`.
+  This is implemented through the phase gate (Phase 6e).
+- **Run the multi-seed hedonic z03 check** (Phase 6e).
+- **The HD-vs-C test** was left to the coordinator's judgement. **Not run.**
+  - Once `:all` is the default, the relevant contrast for `sd_intercept_d = 1` is HD vs D.
+  - That contrast was this run's pre-stated test, and it failed: stuck +0.080, with the point
+    estimate already beyond the +0.05 margin. A fresh-seed repeat is unlikely to pass.
+  - HD vs C compares against a default that is being retired.
+  - `sd_intercept_d = 1` is worth revisiting after the mixture mixing problem is fixed, because its
+    cost is a mixing cost.
