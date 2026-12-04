@@ -272,13 +272,15 @@ function dpm!(state::GibbsState, input::GibbsInput, out::GibbsOut=GibbsOut(0); t
         out_tup = dpm_sampler(state, input, out, test=test, rng=rng)
     end
     input.params.model == "marginal" && warn_separated(out_tup[3])
-    warn_adapting(state, input.params)
+    warn_adapting(state, input.params; test=test)
     return out_tup
 end
 
 ## Phase 6e: warn when the collapsed move is on and the chain has not yet run past its adaptive
-## sweeps 1..collapsed_adapt, which are not pi-invariant: no draw so far may be used
-function warn_adapting(state::GibbsState, p::InputParams)
+## sweeps 1..collapsed_adapt, which are not pi-invariant: no draw so far may be used. Not in test
+## mode (test = true keeps the latent data fixed and skips the move)
+function warn_adapting(state::GibbsState, p::InputParams; test::Bool=false)
+    test && return nothing
     m = state.state_sampler.batch_m
     p.collapsed_move != :none && m <= p.collapsed_adapt &&
         @warn "collapsed_move = :$(p.collapsed_move): the chain has run $m sweeps, all within the move's first $(p.collapsed_adapt) (collapsed_adapt) adaptive sweeps, which are not draws from the posterior. Continue the chain past sweep $(p.collapsed_adapt) (call dpm! again) and discard the adaptive sweeps as burn-in (effects(...; burn)); or pass InputParams(collapsed_move = :none)."
@@ -357,6 +359,7 @@ function dpm_dump!(state::GibbsState, input::GibbsInput, out::GibbsOut;
     dpm_sampler = set_sampler(input.params.model)
     if input.params.verbose println("Continuing from last state...") end
     state, input, out = dpm_sampler( state, input, out, rng=rng)
+    warn_adapting(state, input.params)
     return (state, input, out)
 end
 

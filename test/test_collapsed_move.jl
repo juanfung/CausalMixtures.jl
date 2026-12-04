@@ -398,6 +398,10 @@ n_eff_warn(logs) = count(m -> occursin("effects: collapsed_move", m), logs)
     @test n_eff_warn(adapt_logs(() -> CMC.effects(out3, input; rng=Xoshiro(1), burn=10, n_g0=0))) == 0
     logs = adapt_logs(() -> CMC.dpm!(st, input, CMC.GibbsOut(0); rng=rng))   # sweeps 21-30
     @test n_dpm_warn(logs) == 0
+    ## test mode skips the move: no warning (a) there, though the chain is still adapting
+    st, input, out = CMC.dpm_init(raw, pr, p; rng=Xoshiro(12))
+    @test n_dpm_warn(adapt_logs(() -> CMC.dpm!(st, input, out; test=true, rng=Xoshiro(12)))) == 0
+    @test st.state_sampler.batch_m == 10 && isnan(collapsed_acceptance(st).rate_adapt) && collapsed_acceptance(st).prop == 0
 
     ## (b) with thin: draw s is sweep 3s, adaptive up to s = 6 (sweep 18 <= 20 < 21)
     p = CMC.InputParams(M=30, thin=3, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20)

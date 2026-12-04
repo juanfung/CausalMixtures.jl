@@ -24,7 +24,12 @@ DrawDP(s::StateDP) = DrawDP(s.J, copy(s.njs), copy(s.ws), s.alpha, s.eta)
 ## learned Sigma scale (r1, r0) (sigma_scale = :hier; empty otherwise). sweep0 is the number of
 ## sweeps the chain had run before this output's first iteration (set by dpm! when it starts a
 ## fresh output; 0 otherwise), so saved draw s is sweep sweep0 + s * thin of the chain; effects uses
-## it to check that its burn-in covers the collapsed move's adaptive sweeps (Phase 6e).
+## it to check that its burn-in covers the collapsed move's adaptive sweeps (Phase 6e). The mapping
+## assumes M % thin == 0 in every batch appended to the output and one thin throughout. With
+## M % thin != 0 the unsaved tail iterations put later draws at later sweeps than it says, so it
+## can only give false warnings, never miss one; it is not valid if thin changed between appended
+## batches (out.thin is the first batch's). Outputs saved before Phase 6e (dpm_dump!, JLD2) have no
+## sweep0 field.
 mutable struct GibbsOut
     out_data::Vector{StateData}
     out_dp::Vector{DrawDP}
