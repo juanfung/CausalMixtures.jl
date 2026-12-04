@@ -210,7 +210,7 @@ function dpm_init(data::RawData, priors::InputPriors, params::InputParams; xmats
             throw(ArgumentError("collapsed_move = :$(params.collapsed_move) is implemented for the marginal and gaussian samplers only"))
         ("(Intercept)" in input.data.xnames && "(Intercept)" in input.data.znames) ||
             throw(ArgumentError("collapsed_move = :$(params.collapsed_move)" *
-                                (model == "marginal" ? " (the default for model = \"marginal\" since Phase 6e)" : "") *
+                                (params.collapsed_move == :all ? " (the default for model = \"$model\" since Phase $(model == "marginal" ? "6e" : "6f"))" : "") *
                                 " needs an intercept column in both formulas; pass InputParams(collapsed_move = :none) to run without the move"))
         collapsed_intercepts(input)
         state_sampler.collapsed = CollapsedAdapt(collapsed_k(params))

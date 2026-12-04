@@ -1,6 +1,6 @@
 ## --------------------------------------------------------------------------- #
 ## Phase 4g, option D: the collapsed observed-data move (InputParams(collapsed_move = :outcome
-## or :all); the default is :all for model = "marginal" since Phase 6e, :none for gaussian). The
+## or :all); the default is :all for model = "marginal" since Phase 6e and "gaussian" since 6f). The
 ## proposal adapts during sweeps 1..collapsed_adapt of the chain (counted over dpm! calls): every
 ## 10th adaptive sweep updates Cinv from the Hessian at the current state before proposing (and
 ## lambda adapts every step), so those sweeps are not pi-invariant and must be discarded as burn-in

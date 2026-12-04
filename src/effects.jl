@@ -143,9 +143,9 @@ The weights pi of each draw are drawn as (pi_1..pi_k, pi_0) ~ Dir(n_1..n_k, alph
 and `dpm` (`weights = :mean` uses the Dirichlet mean instead), with pi_0 spread over `n_g0`
 fresh draws from G0 (`n_g0 = 0` drops it); the stick weights for `blocked`; pi = 1 for
 `gaussian`. Quantiles of the draws are credible intervals (`effects_summary`). With the collapsed
-move on (`collapsed_move`, the marginal default since Phase 6e), `burn` must drop its adaptive
-sweeps 1..`collapsed_adapt` (with thin, `burn * thin >= collapsed_adapt` for an output saved from
-sweep 1); `effects` warns when a kept draw comes from one of them. For the predictive
+move on (`collapsed_move`, the marginal and gaussian default since Phases 6e and 6f), `burn` must
+drop its adaptive sweeps 1..`collapsed_adapt` (with thin, `burn * thin >= collapsed_adapt` for an
+output saved from sweep 1); `effects` warns when a kept draw comes from one of them. For the predictive
 distribution of one new unit's gain, which depends on sigma23, see `rand_ppd` and `dpm_ate`.
 """
 function effects(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.default_rng(), n_g0::Integer=20,
