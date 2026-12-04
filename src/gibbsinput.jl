@@ -64,13 +64,21 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## from the priors' R; `:fixed` uses the priors' Sigma scale R as given (C3, or
 ## setup_default_priors(raw; r = :auto)). The default is `:hier` for the marginal and gaussian
 ## samplers (Phase 6b tier 1) and `:fixed` for the others, which do not implement `:hier`.
-## `collapsed_move` (Phase 4g, option D; marginal and gaussian only, off by default): per occupied
-## cluster, a random-walk Metropolis move of the outcome intercepts and delta = (sigma12, sigma13)
+## `collapsed_move` (Phase 4g, option D; marginal and gaussian only): per occupied cluster, a
+## random-walk Metropolis move of the outcome intercepts and delta = (sigma12, sigma13)
 ## (`:outcome`), or of those and the selection intercept (`:all`), on the observed-data posterior
 ## with d* and y_miss integrated out and Omega = Var(y1, y0 | d*) held fixed, followed by an exact
-## joint redraw of the members' (d*, y_miss) (src/collapsed_move.jl); `:none` turns it off.
-## `collapsed_steps` MH steps per cluster per sweep; the proposal scale is adapted during the
-## first `collapsed_adapt` sweeps of the chain (0 = never) and frozen afterwards.
+## joint redraw of the members' (d*, y_miss) (src/collapsed_move.jl); `:none` turns it off. The
+## default is `:all` for the marginal sampler (Phase 6e) and `:none` for the others (gaussian: valid,
+## but no mixing evidence). The move needs an intercept in both formulas: without one, pass
+## `collapsed_move = :none`. `collapsed_steps` MH steps per cluster per sweep; the proposal is
+## adapted during the first `collapsed_adapt` sweeps of the chain (counted over dpm! calls; 0 =
+## never) and frozen afterwards. The adaptive sweeps are NOT pi-invariant (every 10th one updates
+## the proposal's Cinv from the Hessian at the current state before proposing): discard them as
+## burn-in: run more than collapsed_adapt sweeps and drop at least the first collapsed_adapt of them,
+## e.g. effects(...; burn) with burn * thin >= collapsed_adapt for a chain saved from sweep 1 (dpm!
+## and effects warn otherwise). Like `sigma_scale`, the model-dependent default is set by the keyword
+## constructor: setting p.model after construction does not recompute it.
 mutable struct InputParams
     M::Int64
     scale_data::Tuple{Bool,Bool}
@@ -106,7 +114,8 @@ mutable struct InputParams
     end
 end
 
-## the positional form before Phase 4g (collapsed move off)
+## the positional form before Phase 4g: the collapsed move off for every model (the old behaviour;
+## the keyword constructor's marginal default is :all since Phase 6e)
 InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
             sigma_scale, r_shape, r_rate) =
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
@@ -115,7 +124,7 @@ InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step
 InputParams(; M=100, scale_data=(false,false), verbose=true, model="dpm", thin=1, latent_thin=0, slopes=:common,
             label_step=:r2, sigma23_step=false, hierarchical=true, ridge_block=false,
             sigma_scale=(model in ("marginal", "gaussian") ? :hier : :fixed), r_shape=2.0, r_rate=2 / 0.153,
-            collapsed_move=:none, collapsed_steps=1, collapsed_adapt=1000) =
+            collapsed_move=(model == "marginal" ? :all : :none), collapsed_steps=1, collapsed_adapt=1000) =
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
                 sigma_scale, Float64(r_shape), Float64(r_rate), collapsed_move, collapsed_steps, collapsed_adapt)
 ## set default model to dpm

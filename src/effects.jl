@@ -142,7 +142,10 @@ saved draws after the first `burn`:
 The weights pi of each draw are drawn as (pi_1..pi_k, pi_0) ~ Dir(n_1..n_k, alpha) for `marginal`
 and `dpm` (`weights = :mean` uses the Dirichlet mean instead), with pi_0 spread over `n_g0`
 fresh draws from G0 (`n_g0 = 0` drops it); the stick weights for `blocked`; pi = 1 for
-`gaussian`. Quantiles of the draws are credible intervals (`effects_summary`). For the predictive
+`gaussian`. Quantiles of the draws are credible intervals (`effects_summary`). With the collapsed
+move on (`collapsed_move`, the marginal default since Phase 6e), `burn` must drop its adaptive
+sweeps 1..`collapsed_adapt` (with thin, `burn * thin >= collapsed_adapt` for an output saved from
+sweep 1); `effects` warns when a kept draw comes from one of them. For the predictive
 distribution of one new unit's gain, which depends on sigma23, see `rand_ppd` and `dpm_ate`.
 """
 function effects(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.default_rng(), n_g0::Integer=20,
@@ -157,6 +160,7 @@ function effects(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.defau
     D = input.params.model == "marginal" ? DesignA(input) : nothing
     S = length(out.out_dp)
     keep = (burn + 1):S
+    warn_burn_adapt(out, input.params, burn)
     pate, patt, patu = zeros(length(keep)), zeros(length(keep)), zeros(length(keep))
     xbar = vec(mean(X, dims=1))
     for (t, s) in enumerate(keep)
@@ -184,6 +188,19 @@ function effects(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.defau
         end
     end
     return Effects(pate, patt, patu, satt, satu)
+end
+
+## Phase 6e: warn when the collapsed move is on and a kept draw comes from one of its adaptive
+## sweeps 1..collapsed_adapt (not pi-invariant). Saved draw s is sweep out.sweep0 + s * out.thin,
+## so the first kept draw, burn + 1, is adaptive when out.sweep0 + (burn + 1) * thin <= collapsed_adapt.
+function warn_burn_adapt(out::GibbsOut, p::InputParams, burn::Integer)
+    (p.collapsed_move == :none || burn >= length(out.out_dp)) && return nothing
+    a, t, s0 = p.collapsed_adapt, out.thin, out.sweep0
+    if s0 + (burn + 1) * t <= a
+        need = fld(a - s0, t)
+        @warn "effects: collapsed_move = :$(p.collapsed_move) adapts its proposal during the chain's first $a sweeps, which are not draws from the posterior, but burn = $burn keeps saved draws from sweep $(s0 + (burn + 1) * t) on (thin = $t$(s0 > 0 ? ", this output starting after sweep $s0" : "")). Use burn >= $need$(need >= length(out.out_dp) ? ", which needs a longer chain: continue it with dpm!" : "")."
+    end
+    return nothing
 end
 
 """

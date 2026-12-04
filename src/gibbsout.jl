@@ -21,7 +21,10 @@ DrawDP(s::StateDP) = DrawDP(s.J, copy(s.njs), copy(s.ws), s.alpha, s.eta)
 ## Every thin-th iteration also stores out_hyper[s] = vcat(m, tau2) of the hierarchical
 ## intercepts (empty when not in use) and out_sep[s], the separated-units share: the share of
 ## units in clusters with under 5% or over 95% of their members treated. out_r[s] is the
-## learned Sigma scale (r1, r0) (sigma_scale = :hier; empty otherwise).
+## learned Sigma scale (r1, r0) (sigma_scale = :hier; empty otherwise). sweep0 is the number of
+## sweeps the chain had run before this output's first iteration (set by dpm! when it starts a
+## fresh output; 0 otherwise), so saved draw s is sweep sweep0 + s * thin of the chain; effects uses
+## it to check that its burn-in covers the collapsed move's adaptive sweeps (Phase 6e).
 mutable struct GibbsOut
     out_data::Vector{StateData}
     out_dp::Vector{DrawDP}
@@ -32,7 +35,12 @@ mutable struct GibbsOut
     out_r::Vector{Vector{Float64}}
     thin::Int64
     latent_thin::Int64
+    sweep0::Int64
 end
+
+## the field list before Phase 6e (sweep0 = 0)
+GibbsOut(out_data, out_dp, out_theta, out_labels, out_hyper, out_sep, out_r, thin, latent_thin) =
+    GibbsOut(out_data, out_dp, out_theta, out_labels, out_hyper, out_sep, out_r, thin, latent_thin, 0)
 
 ## storage for M iterations
 function GibbsOut(M::Integer; thin::Integer=1, latent_thin::Integer=0)

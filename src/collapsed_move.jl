@@ -1,8 +1,13 @@
 ## --------------------------------------------------------------------------- #
 ## Phase 4g, option D: the collapsed observed-data move (InputParams(collapsed_move = :outcome
-## or :all); off by default). Phase 4f found that the slow coupling is theta <-> (d*, y_miss): given
-## the latent data the outcome intercepts and sigma_1k are nearly uncorrelated, but in the
-## observed-data posterior they lie on a ridge. This move updates them with the latent data
+## or :all); the default is :all for model = "marginal" since Phase 6e, :none for gaussian). The
+## proposal adapts during sweeps 1..collapsed_adapt of the chain (counted over dpm! calls): every
+## 10th adaptive sweep updates Cinv from the Hessian at the current state before proposing (and
+## lambda adapts every step), so those sweeps are not pi-invariant and must be discarded as burn-in
+## (dpm! and effects warn otherwise); from sweep collapsed_adapt + 1 the kernel is fixed.
+## Phase 4f found that the slow coupling is theta <-> (d*, y_miss): given the latent data the
+## outcome intercepts and sigma_1k are nearly uncorrelated, but in the observed-data posterior they
+## lie on a ridge. This move updates them with the latent data
 ## integrated out, then redraws the latent data.
 ##
 ## Per occupied cluster j, with sigma11 = 1 and Sigma = [1 delta'; delta Omega + delta delta']

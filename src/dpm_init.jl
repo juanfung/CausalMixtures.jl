@@ -208,7 +208,11 @@ function dpm_init(data::RawData, priors::InputPriors, params::InputParams; xmats
     if params.collapsed_move != :none
         model in ("marginal", "gaussian") ||
             throw(ArgumentError("collapsed_move = :$(params.collapsed_move) is implemented for the marginal and gaussian samplers only"))
-        collapsed_intercepts(input)   # throws without an intercept column in both formulas
+        ("(Intercept)" in input.data.xnames && "(Intercept)" in input.data.znames) ||
+            throw(ArgumentError("collapsed_move = :$(params.collapsed_move)" *
+                                (model == "marginal" ? " (the default for model = \"marginal\" since Phase 6e)" : "") *
+                                " needs an intercept column in both formulas; pass InputParams(collapsed_move = :none) to run without the move"))
+        collapsed_intercepts(input)
         state_sampler.collapsed = CollapsedAdapt(collapsed_k(params))
     end
     
@@ -262,12 +266,23 @@ function dpm!(state::GibbsState, input::GibbsInput, out::GibbsOut=GibbsOut(0); t
     else
         ## new chain: (re)size the output for M iterations
         prepare_out!(out, input.params)
+        out.sweep0 = state.state_sampler.batch_m   # the sweeps run before this output's first
         ## run new chain
         dpm_sampler = set_sampler(input.params.model)
         out_tup = dpm_sampler(state, input, out, test=test, rng=rng)
     end
     input.params.model == "marginal" && warn_separated(out_tup[3])
+    warn_adapting(state, input.params)
     return out_tup
+end
+
+## Phase 6e: warn when the collapsed move is on and the chain has not yet run past its adaptive
+## sweeps 1..collapsed_adapt, which are not pi-invariant: no draw so far may be used
+function warn_adapting(state::GibbsState, p::InputParams)
+    m = state.state_sampler.batch_m
+    p.collapsed_move != :none && m <= p.collapsed_adapt &&
+        @warn "collapsed_move = :$(p.collapsed_move): the chain has run $m sweeps, all within the move's first $(p.collapsed_adapt) (collapsed_adapt) adaptive sweeps, which are not draws from the posterior. Continue the chain past sweep $(p.collapsed_adapt) (call dpm! again) and discard the adaptive sweeps as burn-in (effects(...; burn)); or pass InputParams(collapsed_move = :none)."
+    return nothing
 end
 
 ## warn when the posterior mean of the separated-units share (units in clusters under 5% or
@@ -335,6 +350,7 @@ function dpm_dump!(state::GibbsState, input::GibbsInput, out::GibbsOut;
     end
     ## 3. run sampler with empty out
     out = GibbsOut(input.params)
+    out.sweep0 = state.state_sampler.batch_m
     GC.gc()
     state.state_sampler.batch_n += 1
     state.state_sampler.batch_1 += state.state_sampler.batch_m # increment starting point

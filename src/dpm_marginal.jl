@@ -25,8 +25,8 @@
 ##  (iv)  ridge_block = true (option, off by default; Phase 4f, src/ridge_block.jl): per cluster, the outcome
 ##        coefficients and delta = (sigma12, sigma13) jointly | Omega, then Omega = Var(y1, y0 | d*);
 ##        ridge_block = false (default): Sigma_j ~ NobileWishart(rho + n_j, rho R + sum e e')
-##  (iv'') collapsed_move = :outcome or :all (Phase 4g, option D; off by default,
-##        src/collapsed_move.jl): per cluster, random-walk MH on (outcome intercepts, delta) or
+##  (iv'') collapsed_move = :outcome or :all (Phase 4g, option D; :all by default since Phase 6e,
+##        adapting during the first collapsed_adapt sweeps, src/collapsed_move.jl): per cluster, random-walk MH on (outcome intercepts, delta) or
 ##        (all three intercepts, delta) on the observed-data posterior (d* and y_miss integrated
 ##        out, Omega_j held fixed), then the members' (d*, y_miss) redrawn jointly given y_obs
 ##  (iv') R3 (sigma23_step = true, Phase 4c): sigma23_j from its prior conditional (y_miss
