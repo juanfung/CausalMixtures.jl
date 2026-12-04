@@ -36,9 +36,11 @@
 #       chain; per-estimand ratios are reported too. IATs (sweeps) = 3 x draws / ESS of the raw trace.
 #   (d) R5: the barrier of a state = log pi(state) - min of the path over eps between 0 and eps*,
 #       eps* = log(||gamma_ref|| / ||gamma||) (gamma_ref the reference chain's posterior mean, the
-#       target of the joint reset), with the refitted path using the same (K + p + 3) eps Jacobian
-#       as the pure path; the rule is applied to the states in T at their sweep (all states if none).
-#       Variants reported: Jacobian (p + 3) eps, and its Laplace version over the a_d's.
+#       target of the joint reset). Review fix (2026-12-04): the refitted path (a_d re-optimized, not
+#       scaled) uses the (p + 3) eps Jacobian and is measured from its own value at eps = 0; the rule
+#       needs BOTH it and its Laplace version over the a_d's to exceed 20 nats. The (K + p + 3) eps
+#       refitted path from the state's log pi is reported descriptively. The rule is applied to the
+#       states in T at their sweep (all states if none).
 #       "Stays out of T": with T_0 = 1 at the reset, the chain exits, never re-enters, and is out at
 #       the end of the 3000 sweeps.
 #   (e) R6: "in T after sweep 1500" = T_t = 1 at some sweep in 1501-6000. Also reported: T at sweep
@@ -392,14 +394,16 @@ else
 end
 
 ## --------------------------------------------------------------------------- #
-## R5 (D5)
+## R5 (D5). Review fix (2026-12-04): the rule uses barrier_rule = min of the refitted path with the
+## (p + 3) eps Jacobian (from its own value at eps = 0) and its Laplace version: both must exceed
+## 20 nats. The (K + p + 3) eps refitted path (from the state's log pi) is descriptive only.
 
 D5 = load_dir("D5")
 prln("## R5: scale path and joint reset (D5)\n")
 if isempty(D5)
     prln("No D5 traces.\n")
 else
-    prln("| r2 | rep | ch | ref ch | states (in T) | median barrier pure | refit | refit > 20 (in T) | refit, (p+3) eps | Laplace | reset: log pi change | reset exit | re-entered | stays out |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    prln("| r2 | rep | ch | ref ch | states (in T) | median barrier: pure | refit (K+p+3) eps, descriptive | refit (p+3) eps | Laplace | both > 20 (in T) | reset: log pi change | reset exit | re-entered | stays out |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     allst, inT = [], []
     nout = 0
     for k in sort(collect(keys(D5)))
@@ -410,14 +414,16 @@ else
         global nout += rs.stays_out
         med(f) = isempty(P) ? NaN : median([getfield(x, f) for x in P])
         prln("| $(k[1]) | $(k[2]) | $(k[3]) | $(d.ref.ch) | $(length(P)) ($(count(x -> x.inT, P))) | $(fmt(med(:barrier_pure); d=0)) | ",
-             "$(fmt(med(:barrier_refit); d=0)) | $(count(x -> x.barrier_refit > 20, P)) ($(count(x -> x.inT && x.barrier_refit > 20, P))) | ",
-             "$(fmt(med(:barrier_refit_p3); d=0)) | $(fmt(med(:barrier_laplace); d=0)) | $(fmt(rs.logpi_reset - rs.logpi_orig; d=0)) | $(rs.exit === nothing ? "none" : rs.exit) | $(Int(rs.reentered)) | $(Int(rs.stays_out)) |")
+             "$(fmt(med(:barrier_refit); d=0)) | $(fmt(med(:barrier_refit_p3); d=0)) | $(fmt(med(:barrier_laplace); d=0)) | ",
+             "$(count(x -> x.barrier_rule > 20, P)) ($(count(x -> x.inT && x.barrier_rule > 20, P))) | ",
+             "$(fmt(rs.logpi_reset - rs.logpi_orig; d=0)) | $(rs.exit === nothing ? "none" : rs.exit) | $(Int(rs.reentered)) | $(Int(rs.stays_out)) |")
     end
     base = isempty(inT) ? allst : inT
-    sh = count(x -> x.barrier_refit > 20, base) / max(length(base), 1)
-    prln("\nRefitted barrier > 20 nats in ", count(x -> x.barrier_refit > 20, base), " of ", length(base),
+    sh = count(x -> x.barrier_rule > 20, base) / max(length(base), 1)
+    prln("\nRefitted barrier > 20 nats under both the (p + 3) eps and the Laplace version in ", count(x -> x.barrier_rule > 20, base), " of ", length(base),
          isempty(inT) ? " states (no state in T: all states used)" : " states in T", " (", fmt(100sh; d=0), "%); all states: ",
-         count(x -> x.barrier_refit > 20, allst), " of ", length(allst), ".")
+         count(x -> x.barrier_rule > 20, allst), " of ", length(allst), ". Descriptive, (K + p + 3) eps refitted path > 20: ",
+         count(x -> x.barrier_refit > 20, base), " of ", length(base), ".")
     prln("**R5 (barrier): ", sh >= 2 / 3 ? "> 20 nats in >= 2/3 of states: the partition and the scale lock each other; a move must change both (F1-s, or F5)." :
          "> 20 nats in < 2/3 of states: no lock along the refitted scale path.", "**")
     shr = nout / length(D5)

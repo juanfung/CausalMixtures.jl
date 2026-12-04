@@ -327,6 +327,9 @@ end
 ## scaled (gamma, m_d, tau2_d), the L-integrated target of a_d being sum_{i in S_j} l_i + log
 ## N(a_d | m_d, tau2_d) (concave: Newton). Returns the path values and, for refit, the Laplace term
 ## sum_j (1/2) log(2 pi / h_j) (h_j the curvature at the mode).
+## Review fix (2026-12-04): with refit = true the a_d are re-optimized, not scaled, so the R5 rule
+## uses the refitted path with the (p + 3) eps Jacobian, i.e. this function's value minus K eps
+## (bench/phase7_diag.jl run_D5), measured from its own value at eps = 0.
 
 ## the mode of cluster j's a_d (position zpos of the full beta) given everything else; (mode, curvature)
 function refit_ad(beta::Vector{Float64}, Sigma::Matrix{Float64}, idx, input::GibbsInput, zpos::Integer,

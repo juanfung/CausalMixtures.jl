@@ -56,6 +56,8 @@
 # Review fixes (2026-12-04):
 #   - selftest (h): the gamma-held draw of the outcome slopes (D5 hold) has the conditional mean and
 #     precision of the joint full conditional of b; hysteresis_only on a toy path.
+#   - D5: the R5 refitted barrier uses the (p + 3) eps Jacobian (a_d re-optimized, not scaled), from the
+#     path's own value at eps = 0; barrier_rule = min of it and its Laplace version.
 include(joinpath(@__DIR__, "phase7_diag_lib.jl"))
 using Logging
 
@@ -379,17 +381,20 @@ function run_D5(t)
         vrs, laps, _, _ = scale_path(s, input, D, [es]; refit=true)
         bp = path_barrier(EPS_GRID, vp, es, vps[1], lj0)
         br = path_barrier(EPS_GRID, vr, es, vrs[1], lj0)
-        ## variants of the refitted path (reported, no rule): Jacobian (p + 3) eps (a_d profiled out,
-        ## not scaled), and its Laplace version (plus sum_j (1/2) log(2 pi / h_j))
+        ## review fix (2026-12-04): the refitted path for the rule uses the (p + 3) eps Jacobian (the
+        ## a_d are re-optimized, not scaled) and is measured from its own value at eps = 0; the rule
+        ## needs both this and its Laplace version (plus sum_j (1/2) log(2 pi / h_j)) > 20 nats.
+        ## br (the (K + p + 3) eps path, from the state's log pi) is reported descriptively.
         vr2 = vr .- K .* EPS_GRID; vrs2 = vrs[1] - K * es
         vl = vr2 .+ lap; vls = vrs2 + laps[1]
         k0 = findfirst(x -> abs(x) < 1e-12, EPS_GRID)
-        br2 = path_barrier(EPS_GRID, vr2, es, vrs2, lj0)
+        br2 = path_barrier(EPS_GRID, vr2, es, vrs2, vr2[k0])
         bl = path_barrier(EPS_GRID, vl, es, vls, vl[k0])
         push!(prof, (sweep=sw, inT=T1[sw], K=K, p=p, gnorm=norm(g), tau2_d=s.state_hyper.tau2[1], sep=CM.separated_share(s.state_dp, input.data.d),
                      logpi=lj0, eps_star=es, pure=vp, refit=vr, laplace=lap, pure_star=vps[1], refit_star=vrs[1],
                      barrier_pure=bp.barrier, barrier_refit=br.barrier, endpoint_pure=bp.endpoint, endpoint_refit=br.endpoint,
-                     barrier_refit_p3=br2.barrier, barrier_laplace=bl.barrier))
+                     barrier_refit_p3=br2.barrier, barrier_laplace=bl.barrier,
+                     barrier_rule=min(br2.barrier, bl.barrier)))
     end
     ## the joint reset from D1's end state
     st, input = load_state(r2, rep, ch)
@@ -434,13 +439,13 @@ function run_D5(t)
         meta=(exp="D5", r2=r2, rep=rep, ch=ch, seed=seed, hold=HOLD_D5, release=REL_D5, secs=secs, tprof=tprof))))
     inT = [x for x in prof if x.inT]
     extra = "ref_ch=$(ref.ch);n_states=$(length(prof));n_inT=$(length(inT));" *
-            "n_barrier_refit_gt20=$(count(x -> x.barrier_refit > 20, prof));n_barrier_refit_gt20_inT=$(count(x -> x.barrier_refit > 20, inT));" *
+            "n_barrier_rule_gt20=$(count(x -> x.barrier_rule > 20, prof));n_barrier_rule_gt20_inT=$(count(x -> x.barrier_rule > 20, inT));" *
             "med_barrier_pure=$(isempty(prof) ? "NA" : @sprintf("%.1f", median([x.barrier_pure for x in prof])));" *
             "med_barrier_refit=$(isempty(prof) ? "NA" : @sprintf("%.1f", median([x.barrier_refit for x in prof])));" *
             "reset_exit=$(ex === nothing ? "NA" : ex);reset_reentered=$(Int(reent));stays_out=$(Int(stays_out));tprof=$(@sprintf("%.1f", tprof))"
     write_row("D5", t, seed, secs + tprof, nres; e=e, tr=tr, Tinfo=ts, extra=extra)
-    @printf("done D5 %s rep %d ch %d (profiles %.0f s, reset %.0f s): %d/%d states with refit barrier > 20; reset stays out %s\n",
-            r2, rep, ch, tprof, secs, count(x -> x.barrier_refit > 20, prof), length(prof), stays_out)
+    @printf("done D5 %s rep %d ch %d (profiles %.0f s, reset %.0f s): %d/%d states with refit barrier > 20 ((p+3) eps and Laplace); reset stays out %s\n",
+            r2, rep, ch, tprof, secs, count(x -> x.barrier_rule > 20, prof), length(prof), stays_out)
 end
 
 ## --------------------------------------------------------------------------- #
