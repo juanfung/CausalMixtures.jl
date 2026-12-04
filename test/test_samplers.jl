@@ -11,7 +11,9 @@ data_test = CausalMixtures.generate_hedonic_data(200, 1111)
     priors_gaussian = CausalMixtures.setup_default_priors(2, 3, J=1)
     raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y, 
                                            data_test.formulas.formula_d, data_test.df)
-    params_gaussian = CausalMixtures.InputParams(M=5, verbose=false, model="gaussian")
+    ## the move off: @test_nowarn on 5 sweeps, which with the gaussian default (collapsed_move = :all,
+    ## Phase 6f) would all be adaptive and dpm! would warn
+    params_gaussian = CausalMixtures.InputParams(M=5, verbose=false, model="gaussian", collapsed_move=:none)
 
     # pre-declare for scoping
     init_gaussian = nothing

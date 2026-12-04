@@ -17,9 +17,10 @@ const GEWEKE_LONG = get(ENV, "CM_GEWEKE", "0") == "1"
         @test r.maxz < zmax || (model, slopes, r.maxz, sort(r.rows, by = x -> -abs(x.z))[1])
         GEWEKE_LONG && println("Geweke $model $slopes: max |z| = $(round(r.maxz, digits=2))")
     end
-    ## the collapsed move (Phase 4g), fixed proposal, with its latent-data statistics. The marginal
-    ## configuration is the default since Phase 6e: :all with the learned Sigma scale (HIERR).
-    for (model, slopes, mv, hr) in (("marginal", :common, :all, true), ("gaussian", :cluster, :all, false))
+    ## the collapsed move (Phase 4g), fixed proposal, with its latent-data statistics. Both
+    ## configurations are the defaults (marginal since Phase 6e, gaussian since 6f): :all with the
+    ## learned Sigma scale (HIERR).
+    for (model, slopes, mv, hr) in (("marginal", :common, :all, true), ("gaussian", :cluster, :all, true))
         GewekeHarness.COLLAPSED[] = mv
         hr0 = GewekeHarness.HIERR[]
         GewekeHarness.HIERR[] = hr

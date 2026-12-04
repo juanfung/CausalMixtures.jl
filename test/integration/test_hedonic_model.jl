@@ -16,8 +16,9 @@ function recover(model, n, M; chains=4, seed=2026, scenario=:gaussian)
         p = CMI.InputParams(M=M, thin = max(1, M ÷ 5000), scale_data=(true, true), verbose=false, model=model)
         rng = Xoshiro(seed + 100c)
         _, input, out = CMI.dpm!(CMI.dpm_init(raw, pr, p; rng=rng)...; rng=rng)
-        ## a quarter of the draws, and at least the collapsed move's adaptive sweeps (Phase 6e: the
-        ## marginal default runs the move, adapting during the first collapsed_adapt = 1000 sweeps)
+        ## a quarter of the draws, and at least the collapsed move's adaptive sweeps (the marginal and
+        ## gaussian defaults run the move since Phases 6e and 6f, adapting during the first
+        ## collapsed_adapt = 1000 sweeps)
         nadapt = input.params.collapsed_move == :none ? 0 : input.params.collapsed_adapt
         CMI.effects(out, input; rng=rng, burn = max(length(out.out_dp) ÷ 4, cld(nadapt, out.thin)))
     end

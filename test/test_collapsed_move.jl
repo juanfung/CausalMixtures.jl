@@ -242,12 +242,14 @@ end
 @testset "wiring: defaults and validation" begin
     p = CMC.InputParams()
     @test p.collapsed_move == :none && p.collapsed_steps == 1 && p.collapsed_adapt == 1000
-    ## Phase 6e: :all is the default for marginal only
+    ## :all is the default for marginal (Phase 6e) and gaussian (Phase 6f), :none for the others
     @test CMC.InputParams(model="marginal").collapsed_move == :all
-    for model in ("gaussian", "dpm", "blocked", "fmn")
+    @test CMC.InputParams(model="gaussian").collapsed_move == :all
+    for model in ("dpm", "blocked", "fmn")
         @test CMC.InputParams(model=model).collapsed_move == :none
     end
     @test CMC.InputParams(model="marginal", collapsed_move=:none).collapsed_move == :none
+    @test CMC.InputParams(model="gaussian", collapsed_move=:none).collapsed_move == :none
     @test_throws ArgumentError CMC.InputParams(collapsed_move=:nope)
     @test_throws ArgumentError CMC.InputParams(collapsed_steps=0)
     @test_throws ArgumentError CMC.InputParams(collapsed_adapt=-1)
@@ -277,6 +279,23 @@ end
           occursin("collapsed_move = :none", err.msg) && occursin("intercept", err.msg)
     p0 = CMC.InputParams(M=1, verbose=false, model="marginal", slopes=:cluster, hierarchical=false, collapsed_move=:none)
     @test CMC.dpm_init(raw0, pr0, p0) isa Tuple
+    ## the same for the gaussian default (Phase 6f): formulas without an intercept, which the
+    ## gaussian sampler ran before 6f, now error at dpm_init unless the move is turned off
+    pr0g = setup_default_priors(raw0; J=1)
+    p0 = CMC.InputParams(M=1, verbose=false, model="gaussian")
+    err = try CMC.dpm_init(raw0, pr0g, p0); nothing catch e; e end
+    @test err isa ArgumentError && occursin("default for model = \"gaussian\" since Phase 6f", err.msg) &&
+          occursin("collapsed_move = :none", err.msg) && occursin("intercept", err.msg)
+    ## no intercept in the selection formula only: the same error
+    raw0z = CMC.RawData(data.formulas.formula_y, CMC.StatsModels.@formula(D_obs ~ 0 + X + Z), data.df)
+    err = try CMC.dpm_init(raw0z, setup_default_priors(raw0z; J=1), p0); nothing catch e; e end
+    @test err isa ArgumentError && occursin("default for model = \"gaussian\"", err.msg)
+    ## an explicit :outcome is not called the default
+    err = try CMC.dpm_init(raw0, pr0g, CMC.InputParams(M=1, verbose=false, model="gaussian", collapsed_move=:outcome)); nothing catch e; e end
+    @test err isa ArgumentError && !occursin("default", err.msg) && occursin("collapsed_move = :none", err.msg)
+    p0 = CMC.InputParams(M=1, verbose=false, model="gaussian", collapsed_move=:none)
+    @test CMC.dpm_init(raw0, pr0g, p0) isa Tuple
+    @test CMC.dpm!(CMC.dpm_init(raw0, pr0g, p0)...) isa Tuple
     ## a state built for the move gets a k x k identity proposal
     st, _ = cm_setup("marginal", :common, :all)
     @test st.state_sampler.collapsed.Cinv == Matrix(1.0I, 5, 5) && st.state_sampler.collapsed.lambda == 1.0
@@ -410,10 +429,9 @@ n_eff_warn(logs) = count(m -> occursin("effects: collapsed_move", m), logs)
     @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=5, n_g0=0))) == 1
     @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=6, n_g0=0))) == 0
 
-    ## no warnings with the move off (gaussian default; marginal with collapsed_move = :none)
-    for (model, J, mv) in (("gaussian", 1, nothing), ("marginal", 3, :none))
-        kw = mv === nothing ? (;) : (; collapsed_move=mv)
-        p = CMC.InputParams(; M=10, scale_data=(true, true), verbose=false, model=model, collapsed_adapt=20, kw...)
+    ## no warnings with the move off (collapsed_move = :none, explicit for both since Phase 6f)
+    for (model, J) in (("gaussian", 1), ("marginal", 3))
+        p = CMC.InputParams(; M=10, scale_data=(true, true), verbose=false, model=model, collapsed_adapt=20, collapsed_move=:none)
         @test p.collapsed_move == :none
         rng = Xoshiro(11)
         st, input, out = CMC.dpm_init(raw, setup_default_priors(raw; J=J), p; rng=rng)
@@ -421,6 +439,39 @@ n_eff_warn(logs) = count(m -> occursin("effects: collapsed_move", m), logs)
         @test n_dpm_warn(logs) == 0
         @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=0, n_g0=0))) == 0
     end
+end
+
+@testset "Phase 6f: the gaussian default runs the move; adaptation warnings" begin
+    data = generate_hedonic_data(150, 4)
+    raw = CMC.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
+    pr = setup_default_priors(raw; J=1)
+    ## defaults (collapsed_move = :all) with a short adaptation: the move runs and adapts
+    p = CMC.InputParams(M=30, scale_data=(true, true), verbose=false, model="gaussian", collapsed_adapt=20)
+    @test p.collapsed_move == :all
+    rng = Xoshiro(8)
+    st, input, out = CMC.dpm_init(raw, pr, p; rng=rng)
+    @test size(st.state_sampler.collapsed.Cinv) == (5, 5)
+    logs, (st, input, out) = warn_logs(() -> CMC.dpm!(st, input, out; rng=rng))
+    a = collapsed_acceptance(st)
+    ## proposals in the adaptive sweeps 1-20 and after them (the Hessians at sweeps 10 and 20 of
+    ## this early gaussian chain are not positive definite, so nhess stays 0 here)
+    @test !isnan(a.rate_adapt) && a.prop > 0 && 0 <= a.rate <= 1
+    @test n_dpm_warn(logs) == 0                                  # 30 > collapsed_adapt sweeps
+    ## (b) effects warns while a kept draw is adaptive (sweeps 1-20)
+    for (burn, w) in ((0, 1), (19, 1), (20, 0))
+        @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=burn, n_g0=0))) == w
+    end
+    ## (a) dpm! warns while the chain has run <= collapsed_adapt sweeps, also with verbose = false
+    p = CMC.InputParams(M=10, scale_data=(true, true), verbose=false, model="gaussian", collapsed_adapt=20)
+    rng = Xoshiro(9)
+    st, input, out = CMC.dpm_init(raw, pr, p; rng=rng)
+    logs, (st, input, out) = warn_logs(() -> CMC.dpm!(st, input, out; rng=rng))   # sweeps 1-10
+    @test n_dpm_warn(logs) == 1 && !isnan(collapsed_acceptance(st).rate_adapt) && collapsed_acceptance(st).prop == 0
+    @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=0, n_g0=0))) == 1
+    ## test mode skips the move: no warning (a)
+    st, input, out = CMC.dpm_init(raw, pr, p; rng=Xoshiro(12))
+    @test n_dpm_warn(adapt_logs(() -> CMC.dpm!(st, input, out; test=true, rng=Xoshiro(12)))) == 0
+    @test collapsed_acceptance(st).prop == 0
 end
 
 end
