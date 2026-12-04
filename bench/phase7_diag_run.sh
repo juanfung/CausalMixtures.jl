@@ -9,6 +9,8 @@
 #   nohup caffeinate -ims sh bench/phase7_diag_run.sh > bench/logs/phase7_diag_launcher.log 2>&1 &
 # Outputs: bench/phase7_diag_<EXP>.shard<i>.csv (rows), bench/phase7_diag_summary.md, and the traces,
 # labels and states under bench/logs/phase7_diag/ (not committed).
+# Review fixes (2026-12-04): the D1 stage is skipped when the gate already passes (all 188 rows,
+# bit for bit); both summary calls stop the launcher on a non-zero exit.
 cd "$(dirname "$0")/.." || exit 1
 K=${K:-8}
 TD=bench/logs/phase7_diag
@@ -34,8 +36,14 @@ if ! OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/phase7_diag.jl exp=self
     exit 1
 fi
 
-echo "$(date '+%F %T') D1, K = $K"
-run_stage D1
+## review fix (2026-12-04): D1 is a no-op when every D1 row exists and matches 6d (the gate passes);
+## otherwise the resumable D1 stage runs the missing chains. The gate runs again after it.
+if julia --project=. bench/phase7_diag.jl exp=gate > /dev/null 2>&1; then
+    echo "$(date '+%F %T') all D1 chains present and bit for bit: D1 stage skipped"
+else
+    echo "$(date '+%F %T') D1, K = $K"
+    run_stage D1
+fi
 if ! julia --project=. bench/phase7_diag.jl exp=gate > bench/phase7_diag_gate.txt 2>&1; then
     echo "$(date '+%F %T') GATE FAILED (D1 not bit for bit with 6d, or chains missing): see bench/phase7_diag_gate.txt; stopping"
     touch bench/logs/phase7_diag.failed
@@ -45,11 +53,14 @@ echo "$(date '+%F %T') gate passed; D2, D5, D6"
 run_stage stage2
 
 echo "$(date '+%F %T') summary (D3 trigger)"
-julia --project=. bench/phase7_diag_summary.jl > bench/logs/phase7_diag_summary.log 2>&1
+## review fix (2026-12-04): a summary crash must not read as "D3 trigger did not fire"
+julia --project=. bench/phase7_diag_summary.jl > bench/logs/phase7_diag_summary.log 2>&1 ||
+    { echo "$(date '+%F %T') SUMMARY FAILED: see bench/logs/phase7_diag_summary.log; stopping"; exit 1; }
 if [ -f "$TD/D3_reps.txt" ]; then
     echo "$(date '+%F %T') D3 trigger fired: D3 on $(wc -l < "$TD/D3_reps.txt") reps"
     run_stage D3
-    julia --project=. bench/phase7_diag_summary.jl > bench/logs/phase7_diag_summary.log 2>&1
+    julia --project=. bench/phase7_diag_summary.jl > bench/logs/phase7_diag_summary.log 2>&1 ||
+        { echo "$(date '+%F %T') SUMMARY FAILED (after D3): see bench/logs/phase7_diag_summary.log; stopping"; exit 1; }
 else
     echo "$(date '+%F %T') D3 trigger did not fire"
 fi
