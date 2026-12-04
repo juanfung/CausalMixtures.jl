@@ -14,8 +14,11 @@
 #   OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/phase6e_z03.jl shard=i/K
 #   keys: S=20 (datasets 1..S; or sset=comma list)  M=6000 draws=2000 chains=4 n_g0=5
 #         out=bench/phase6e_z03.csv  shard=1/1
+#   Phase 6f keys (defaults = the z03 run above): dgp=hedonic (or sim: simulate_selection(n;
+#   scenario = :gaussian) with its defaults, data rng Xoshiro(Int(hash((:sim, n, s, 20261204)) %
+#   typemax(Int32))), sample truths)  gamma=-1,1,0.3 (hedonic only)  n=500  models=marginal,gaussian
 # Output: <out> or <out>.shard<i>.csv, one row per (s, model, arm, estimand). Resumable: datasets
-# with all 18 rows in the run's files are skipped; a partial dataset is rerun (one write per task).
+# with all 3 × (models × 3) rows in the run's files are skipped; a partial dataset is rerun (one write per task).
 using CausalMixtures, Random, Statistics, Printf
 const CM = CausalMixtures
 
@@ -29,9 +32,13 @@ n_g0 = parse(Int, get(ARGD, "n_g0", "5"))
 outfile = get(ARGD, "out", "bench/phase6e_z03.csv")
 shard, nshard = parse.(Int, split(get(ARGD, "shard", "1/1"), "/"))
 const SEED0 = 20261203
-const N = 500
-const GAMMA = [-1.0, 1.0, 0.3]
-const RUNS = [(m, a) for m in ("marginal", "gaussian") for a in (:none, :outcome, :all)]
+const DGP = get(ARGD, "dgp", "hedonic")
+DGP in ("hedonic", "sim") || error("dgp must be hedonic or sim")
+const N = parse(Int, get(ARGD, "n", "500"))
+const GAMMA = parse.(Float64, split(get(ARGD, "gamma", "-1,1,0.3"), ","))
+const MODELS = split(get(ARGD, "models", "marginal,gaussian"), ",")
+all(in(("marginal", "gaussian")), MODELS) || error("models must be marginal and/or gaussian")
+const RUNS = [(String(m), a) for m in MODELS for a in (:none, :outcome, :all)]
 thin = max(1, M ÷ ndraws)
 
 base = replace(outfile, r"\.csv$" => "")
@@ -60,14 +67,21 @@ params(model, arm, MM) = CM.InputParams(M=MM, thin=MM == M ? thin : 1, scale_dat
                                         collapsed_move=arm, collapsed_steps=1, collapsed_adapt=1000)
 
 function setup(s)
-    data = generate_hedonic_data(N, s; gamma=GAMMA)
-    raw = CM.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
+    if DGP == "hedonic"
+        data = generate_hedonic_data(N, s; gamma=GAMMA)
+        raw = CM.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
+        truth = (ate = data.true_effects.ate, tt = data.true_effects.tt, tut = data.true_effects.tut)
+    else
+        d = simulate_selection(N; scenario=:gaussian, rng=Xoshiro(Int(hash((:sim, N, s, 20261204)) % typemax(Int32))))
+        raw = CM.RawData(d.formulas.formula_y, d.formulas.formula_d, d.df)
+        truth = (ate = d.truth.sample.ate, tt = d.truth.sample.att, tut = d.truth.sample.atu)
+    end
     pr = Dict("marginal" => setup_default_priors(raw), "gaussian" => setup_default_priors(raw; J=1))
-    return data, raw, pr
+    return truth, raw, pr
 end
 
 ## compile run (every model and arm), so no task absorbs compilation
-let (data, raw, pr) = setup(1)
+let (_, raw, pr) = setup(1)
     for (model, arm) in RUNS
         rng = Xoshiro(1)
         st, input, out = CM.dpm!(CM.dpm_init(raw, pr[model], params(model, arm, 30); rng=rng)...; rng=rng)
@@ -78,8 +92,7 @@ end
 const CURRENT = Ref("")   # the (c, model, arm) being run, for FAILED lines
 
 function run_dataset(s)
-    data, raw, pr = setup(s)
-    te = data.true_effects
+    te, raw, pr = setup(s)
     effs = Dict(r => CM.Effects[] for r in RUNS)
     secs = Dict(r => 0.0 for r in RUNS)
     acc = Dict(r => Float64[] for r in RUNS)
