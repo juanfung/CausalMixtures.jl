@@ -41,12 +41,14 @@ priors = setup_default_priors(raw_data)
 ```julia
 # Configure sampler - USE THESE RELIABLE OPTIONS:
 params = InputParams(
-    M=1000,                    # MCMC iterations
+    M=3000,                    # MCMC iterations
     scale_data=(true,true),    # Scale data
     verbose=true,              # Show progress
     model="blocked",           # ✅ RELIABLE (or "dpm")
     # model="marginal"         # Design A (Phase 4a, in validation); slopes=:common or :cluster;
-    #                          # learns the Sigma scale by default (sigma_scale=:hier; :fixed for C3 as given)
+    #                          # learns the Sigma scale by default (sigma_scale=:hier; :fixed for C3 as given);
+    #                          # runs the collapsed move by default (collapsed_move=:all), whose first
+    #                          # collapsed_adapt=1000 sweeps adapt and must be discarded (burn below)
     thin=1,                    # save (theta_j, n_j, alpha) every thin-th iteration
     latent_thin=0              # save latent data and labels every k-th iteration (0 = never)
 )
@@ -59,7 +61,9 @@ state, input, output = dpm!(init...; rng=rng)
 
 ### 4. Calculate Treatment Effects
 ```julia
-# Per-draw, label-invariant average effects on the original y scale (discard burn-in draws)
+# Per-draw, label-invariant average effects on the original y scale (discard burn-in draws:
+# burn counts saved draws, so burn * thin sweeps; with model="marginal" it must cover the
+# collapsed move's 1000 adaptive sweeps, and effects warns if it does not)
 eff = effects(output, input; rng=rng, burn=1000)
 s = effects_summary(eff)          # or effects_summary([eff1, eff2, ...]) over several chains
 
@@ -108,6 +112,26 @@ separated-units share.
 | `"blocked"` | ✅ **Reliable** | Default choice, stable |
 | `"dpm"` | ✅ **Reliable** | More flexible, research use |
 | `"marginal"` | 🧪 **In validation** | Design A (`docs/implementation_plan.md` §06): β integrated out of the label step; `slopes=:common` (default) or `:cluster`. Use `setup_default_priors(raw_data; slopes=:common)` |
+
+**Marginal sampler options** (`InputParams` keywords; `src/gibbsinput.jl` documents them all):
+- `collapsed_move` (Phase 4g; default `:all` for `model="marginal"` since Phase 6e, `:none` for the
+  other models): per cluster, a Metropolis move of the intercepts and (σ12, σ13) with the latent
+  data integrated out, then an exact redraw of the latent data. `:outcome` moves only the outcome
+  intercepts; `:none` turns it off. It needs an intercept in both formulas: for a model without
+  one, pass `collapsed_move=:none`. The gaussian model has the move as an option (valid, but
+  without mixing evidence), off by default.
+- `collapsed_steps` (default 1) MH steps per cluster per sweep; `collapsed_adapt` (default 1000):
+  the proposal adapts during the chain's first `collapsed_adapt` sweeps (counted over `dpm!`
+  calls) and is then frozen. **The adaptive sweeps are not draws from the posterior**: run more
+  than `collapsed_adapt` sweeps and discard them, e.g. `effects(...; burn)` with
+  `burn * thin >= collapsed_adapt`. `dpm!` warns while a chain has not passed them, and `effects`
+  warns when its `burn` does not cover them (both even with `verbose=false`).
+- The model-dependent defaults (`collapsed_move`, `sigma_scale`) are set by the keyword
+  constructor; changing `params.model` afterwards does not recompute them.
+- Bench runs recorded before Phase 6e (`bench/`) used the move off, the default then. The
+  scripts whose settings are fully pinned (`bench/coverage.jl`, via `move=none`,
+  `bench/phase6a_prime_ar.jl`, `bench/phase6c.jl`) pin `collapsed_move=:none`; the older phase-4/5
+  scripts do not, and no longer reproduce their records.
 
 ## Testing
 
