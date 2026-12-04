@@ -73,7 +73,8 @@ with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
 | Task 0 | (2026-11-27, `942ecdb`) `sigma_scale = :hier` is the default for `marginal` and `gaussian`; `:fixed` for samplers without it. |
 | 6c | (2026-11-27, `bench/phase6c.md`) Mixture PATT shrinkage at n = 500 is caused by the **selection-intercept prior** (sd 0.5, $\tau_d^2$ mean 0.25) pulling cluster propensities together. The hierarchy helps (off is worse); widening only `sd_intercept_d` to 1 cuts PATT bias by 0.11–0.13 (31/32 paired reps). Treated units co-cluster across types, but that is correct uncertainty (y1 is type-blind in this DGP), not bias. **User decision (2026-11-27): don't change `sd_intercept_d` yet; do 4g first, then a tier-1-style run testing `sd_intercept_d = 1` together with option D (ask for compute approval).** |
 | 4g | (2026-11-27, `bench/phase4g.md`) Collapsed move valid (Geweke, planted bugs, review). Unimodal data: 2–6× effect ESS at +6–25% time. Mixture n = 2000, r2 = 0.95: chains get trapped with a 0%-treated cluster (prior-only missing-arm intercept, a_d drifting); trapped reps 6/20 off, 8/20 `:outcome`, 2/20 `:all`, but the plan critique showed this is not significant (McNemar p = 0.22) nor robust to the criterion; a gaussian rep is trapped in every arm. Gaussian `:all`: 1.9–2.3× ESS. PATT 0.65 withdrawn (tier-1 reps reproduce bit for bit; 20 reps can't measure coverage). No default change; the decision is folded into the next coverage run. |
-| 6d | (2026-12-03, `bench/phase6d.md`) Pre-registered 2×2 (sd_intercept_d 0.5/1 × move none/`:all`), 6 cells, 40–150 reps; arm C = tier 1 bit for bit. `:all` passes the move rule at sd 0.5 (gaussian ESS 1.6–2.3×, +10–13% time, stuck rate −13 pts via higher ESS, not trap repair); fails at sd 1 on one ESS ratio (1.49). `sd_intercept_d = 1` fails (stuck rate +7–8 pts vs same move) despite PATT coverage 0.83→0.94. Recommended: `:all` default for `marginal` only, pending the user. Mixture n = 2000 still stuck in 43–70% of reps. |
+| 6d | (2026-12-03, `bench/phase6d.md`) Pre-registered 2×2 (sd_intercept_d 0.5/1 × move none/`:all`), 6 cells, 40–150 reps; arm C = tier 1 bit for bit. `:all` passes the move rule at sd 0.5 (gaussian ESS 1.6–2.3×, +10–13% time, stuck rate −13 pts via higher ESS, not trap repair); fails at sd 1 on one ESS ratio (1.49). `sd_intercept_d = 1` fails (stuck rate +7–8 pts vs same move) despite PATT coverage 0.83→0.94. User decided: `:all` default for `marginal` only; `sd_intercept_d` stays 0.5; HD-vs-C test not run (moot once D is the baseline). Mixture n = 2000 still stuck in 43–70% of reps. |
+| 6e | (2026-12-03, `bench/phase6e.md`) **`collapsed_move = :all` is now the `marginal` default** (others `:none`). z03, 20 weak-IV datasets: `:all` 2.1–3.8× ESS vs off, R-hat > 1.1 in 12 → 0 datasets; `:outcome` ~8% ahead (n.s.). Adaptive sweeps (1–`collapsed_adapt`) are not π-invariant: warnings in `dpm!` and `effects` (`GibbsOut.sweep0`). Geweke marginal `:cluster :all` (hier, no-hier, ridge, R3) passes. `coverage.jl` has `move=` (default `none`) and reproduces tier 1. Gaussian model: `:all` 2.8–7.7× ESS (report only; default unchanged, pending the user). |
 
 ---
 
@@ -85,7 +86,7 @@ with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
   - **`blocked`** is a cross-check for effects only. It is unreliable for $k$.
   - **`dpm`** is the original sampler, superseded; its biased new-cluster step remains.
   - **`fmn`** is legacy.
-- **Validation status:** Geweke passes in both slope modes, for `gaussian` and for `blocked`, with the rotated harness and a battery of planted bugs that fail. 2,569 tests pass.
+- **Validation status:** Geweke passes in both slope modes, for `gaussian` and for `blocked`, with the rotated harness and a battery of planted bugs that fail. The full suite passes except `test_auto_scale.jl:53` (gaussian `:auto` hedonic PATU interval, failing before Phase 6e too); counts in `bench/phase6e.md`.
 - **Performance:** about 1 s per 1000 iterations at n = 500 (`:common`), against 0.4 s for `blocked`.
 
 ---
@@ -139,7 +140,7 @@ One commit. Update `InputParams`, `setup_default_priors`, the docstrings and REA
 
 **Deliverable:** report findings and recommend. Don't change defaults without approval.
 
-### Phase 4g: option D, a collapsed observed-data move (approved in principle) — stage 1 ✅ done 2026-11-27 (brief `docs/briefs/phase4g_brief.md`; Geweke `bench/geweke_4g_long.md`; smoke `bench/phase4g_smoke_output.md`; review clean). Stage 2 ✅ done 2026-11-27 (`bench/phase4g.md`): 2–6× effect ESS on unimodal data; on mixtures a separation trap dominates (trapped reps 6/20 off, 8/20 `:outcome`, 2/20 `:all`). Awaiting the user's decision on a `:all` default (proposed check first: `:all` on the gaussian DGP, ~25 min).
+### Phase 4g: option D, a collapsed observed-data move (approved in principle) — stage 1 ✅ done 2026-11-27 (brief `docs/briefs/phase4g_brief.md`; Geweke `bench/geweke_4g_long.md`; smoke `bench/phase4g_smoke_output.md`; review clean). Stage 2 ✅ done 2026-11-27 (`bench/phase4g.md`): 2–6× effect ESS on unimodal data; on mixtures a separation trap dominates (trapped reps 6/20 off, 8/20 `:outcome`, 2/20 `:all`). Decided in 6d/6e: `:all` is the `marginal` default (Phase 6e).
 **Why:** mixing on mixture data is poor even with a strong instrument. R-hat > 1.1 in 42–93% of PATE/PATU replications in tier 1. The cause is the θ ↔ (d\*, y_miss) coupling.
 
 **The move,** per occupied cluster $j$:
