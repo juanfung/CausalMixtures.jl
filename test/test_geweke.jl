@@ -28,6 +28,7 @@ const GEWEKE_LONG = get(ENV, "CM_GEWEKE", "0") == "1"
             r = geweke_run(model, slopes; M_sc=M_sc, M_mc=M_mc, seed=GEWEKE_LONG ? 1 : 2, powers=powers)
             @test all(x -> isfinite(x.z), r.rows)
             @test any(x -> x.stat == "mean e_d e_1", r.rows)
+            @test !hr || any(x -> x.stat == "log r1", r.rows)   # the learned Sigma scale is on
             @test r.maxz < zmax || (model, slopes, mv, r.maxz, sort(r.rows, by = x -> -abs(x.z))[1])
             GEWEKE_LONG && println("Geweke $model $slopes collapsed_move = $mv: max |z| = $(round(r.maxz, digits=2))")
         finally
