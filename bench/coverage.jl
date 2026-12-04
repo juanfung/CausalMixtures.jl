@@ -16,6 +16,10 @@
 #   reps=10  chains=4  M=3000  out=bench/coverage.csv  seed=20261126  shard=1/1
 #   n_g0=20 (G0 draws per saved draw in effects(); 5 cuts the effects time about 3x)
 #   draws=2000 (saved draws per chain: thin = max(1, M / draws))
+#   move=none (collapsed_move: none, outcome or all; pinned to none by default, so the recorded
+#   tiers reproduce after the Phase 6e marginal default :all. With a move, the burn-in is raised to
+#   at least cld(collapsed_adapt, thin) saved draws, collapsed_adapt = 1000, the adaptive sweeps.
+#   The move is the last CSV column, and resuming matches it: rows without the column are none.)
 # Each replication's data and chains are seeded from hash((cell, rep, seed)), so results do not
 # depend on the thread schedule.
 using CausalMixtures, Random, Statistics, Printf
@@ -37,12 +41,17 @@ seed0 = parse(Int, get(ARGD, "seed", "20261126"))
 shard, nshard = parse.(Int, split(get(ARGD, "shard", "1/1"), "/"))
 n_g0 = parse(Int, get(ARGD, "n_g0", "20"))
 ndraws = parse(Int, get(ARGD, "draws", "2000"))
+move = Symbol(get(ARGD, "move", "none"))
+move in (:none, :outcome, :all) || error("move must be none, outcome or all, got $move")
+const CADAPT = 1000   # collapsed_adapt (the InputParams default)
+move == :none || M ÷ max(1, M ÷ ndraws) > cld(CADAPT, max(1, M ÷ ndraws)) ||
+    error("move=$move: M = $M leaves no saved draws after the $CADAPT adaptive sweeps")
 base = replace(outfile, r"\.csv$" => "")
 nshard > 1 && (outfile = "$(base).shard$(shard).csv")
 
 const HEADER = "scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,width,pop_truth,sample_truth," *
                "cover_pop,cover_sample,bias_pop,bias_sample,rhat,ess_bulk,sep_share,k_mean,r1,r0,first_stage_F,secs," *
-               "k5_mean,r1_post,r0_post,r1_data,r0_data"
+               "k5_mean,r1_post,r0_post,r1_data,r0_data,move"
 
 cells = [(sc, n, r2, iv, pr) for sc in scenarios for n in ns for r2 in r2s for iv in ivs for pr in priors]
 cellkey(c) = join(string.(c), "|") * "|$diagnostic"
@@ -55,6 +64,7 @@ for f in readdir(isempty(dir) ? "." : dir; join=true)
     for line in Iterators.drop(eachline(f), 1)
         fl = split(line, ",")
         length(fl) < 8 && continue
+        (length(fl) >= 33 ? fl[33] : "none") == string(move) || continue
         push!(done, (join(fl[1:6], "|"), parse(Int, fl[7])))
     end
 end
@@ -83,10 +93,12 @@ function run_rep(c, rep)
         rdata = auto_sigma_scale(raw).r
         for ch in 1:chains
             p = CM.InputParams(M=M, thin=max(1, M ÷ ndraws), scale_data=(true, true), verbose=false, model="marginal",
-                               sigma_scale = pr == "hier" ? :hier : :fixed)
+                               sigma_scale = pr == "hier" ? :hier : :fixed,
+                               collapsed_move=move, collapsed_adapt=CADAPT)
             crng = Xoshiro(seed + 1000ch)
             _, input, out = CM.dpm!(CM.dpm_init(raw, priors_, p; rng=crng)...; rng=crng)
             b = length(out.out_dp) ÷ 4
+            move == :none || (b = max(b, cld(CADAPT, out.thin)))   # drop the adaptive sweeps
             push!(effs, CM.effects(out, input; rng=crng, burn=b, n_g0=n_g0))
             append!(seps, out.out_sep[(b + 1):end])
             append!(ks, [count(>(0), dp.njs) for dp in out.out_dp[(b + 1):end]])
@@ -111,7 +123,7 @@ function run_rep(c, rep)
                              @sprintf("%.3f", mean(k5s)),
                              isempty(rp) ? "NaN" : @sprintf("%.4f", mean(x[1] for x in rp)),
                              isempty(rp) ? "NaN" : @sprintf("%.4f", mean(x[2] for x in rp)),
-                             @sprintf("%.4f", rdata[1]), @sprintf("%.4f", rdata[2])], ","))
+                             @sprintf("%.4f", rdata[1]), @sprintf("%.4f", rdata[2]), move], ","))
     end
     lock(LOCK) do
         open(outfile, "a") do io

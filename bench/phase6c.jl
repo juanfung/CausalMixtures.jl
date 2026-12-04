@@ -170,7 +170,8 @@ function run_task(r2, rep, arm)
         pri = wide ? setup_default_priors(raw; sd_intercept=2.0, sd_intercept_d=1.0, sd_probit=1.0, sd_outcome=2.0) :
               arm == "HD" ? setup_default_priors(raw; sd_intercept_d=1.0) : setup_default_priors(raw)
         p = CM.InputParams(M=M, thin=max(1, M ÷ NDRAWS), latent_thin=max(1, M ÷ LDRAWS), scale_data=(true, true),
-                           verbose=false, model="marginal", slopes=:common, hierarchical=hier, sigma_scale=:hier)
+                           verbose=false, model="marginal", slopes=:common, hierarchical=hier, sigma_scale=:hier,
+                           collapsed_move=:none)   # pinned: the recorded runs predate the Phase 6e default :all
         d = s.df.D_obs
         tr, co = findall(==(1), d), findall(==(0), d)
         types = s.types
