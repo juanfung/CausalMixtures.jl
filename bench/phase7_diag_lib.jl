@@ -6,6 +6,9 @@
 # (m, tau2) held) and the D5 scale-path profile. No src code is changed: diag_sweep! with its
 # defaults replays CausalMixtures.marginal_sweep! step for step (checked bit for bit by
 # `phase7_diag.jl exp=selftest`).
+# Review fixes (2026-12-04): hysteresis_only (chains "in T" only through the start-in-T
+# hysteresis); the gamma-held slope draw split into slopes_precision / slopes_given_gamma_moments
+# (same draw, now testable). The D1 code path (record!, logjoint, trap_indicator) is unchanged.
 using CausalMixtures, Random, Statistics, Printf, Distributions, LinearAlgebra, Serialization
 const CM = CausalMixtures
 
@@ -105,6 +108,12 @@ end
 
 ## first exit (escape from the initial phase, T0 = true); `nothing` if none
 first_exit(events) = (k = findfirst(e -> e[2] == :exit, events); k === nothing ? nothing : events[k][1])
+
+## Review fix (2026-12-04): start-in-T hysteresis. A chain starts in T and leaves only after 100
+## sweeps below 0.03, so a chain whose share sits in [0.03, 0.10] stays "in T" without ever being
+## separated. Flag: in T at some sweep after `after`, but the share never exceeds 0.10 after `after`.
+hysteresis_only(sep::AbstractVector{<:Real}, T::AbstractVector{Bool}; after::Integer) =
+    after < length(sep) && any(T[(after + 1):end]) && maximum(sep[(after + 1):end]) <= T_ENTER
 
 ## --------------------------------------------------------------------------- #
 ## the L-integrated log joint (brief section 2):
@@ -256,8 +265,11 @@ function diag_sweep!(rng::AbstractRNG, state::GibbsState, input::GibbsInput, D::
 end
 
 ## step (iii) with gamma (b[1:p]) fixed at g: the precision P and P * mean s of b | rest as in
-## update_global_slopes!, then b_o | b_gamma = g ~ N(P_oo^-1 (s_o - P_og g), P_oo^-1)
-function update_slopes_given_gamma!(rng::AbstractRNG, state::GibbsState, D::DesignA, g::AbstractVector{Float64})
+## update_global_slopes! (slopes_precision), then b_o | b_gamma = g ~ N(P_oo^-1 (s_o - P_og g), P_oo^-1)
+## (slopes_given_gamma_moments). Review fix (2026-12-04): split into these two functions so that
+## the selftest can check (P, s) against update_global_slopes! and the conditional moments against
+## the covariance form of the joint full conditional N(P^-1 s, P^-1).
+function slopes_precision(state::GibbsState, D::DesignA)
     P = copy(D.Vg_inv)
     s = copy(D.Vg_inv_mu)
     sd = state.state_data
@@ -276,11 +288,21 @@ function update_slopes_given_gamma!(rng::AbstractRNG, state::GibbsState, D::Desi
         US = U * Sinv
         s .+= vcat(Wg' * US[:, 1], Xg' * US[:, 2], Xg' * US[:, 3])
     end
+    return P, s
+end
+
+## the conditional N(mean, Prec^-1) of b_o = b[p+1:end] given b[1:p] = g, from the joint N(P^-1 s, P^-1)
+function slopes_given_gamma_moments(P::AbstractMatrix{Float64}, s::AbstractVector{Float64}, g::AbstractVector{Float64})
     p = length(g)
     o = (p + 1):length(s)
     C = cholesky(Symmetric(P[o, o]))
-    bo = C \ (s[o] - P[o, 1:p] * g) + C.U \ randn(rng, length(o))
-    b = vcat(g, bo)
+    return C \ (s[o] - P[o, 1:p] * g), C
+end
+
+function update_slopes_given_gamma!(rng::AbstractRNG, state::GibbsState, D::DesignA, g::AbstractVector{Float64})
+    P, s = slopes_precision(state, D)
+    mo, C = slopes_given_gamma_moments(P, s, g)
+    b = vcat(g, mo + C.U \ randn(rng, length(mo)))
     for j in 1:state.state_dp.J
         th = state.state_theta[j]
         state.state_theta[j] = Theta(beta=CM.full_beta(D, th.beta[D.cidx], b), Sigma=th.Sigma)

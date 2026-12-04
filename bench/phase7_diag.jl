@@ -52,6 +52,10 @@
 # trace_arrays, plus the per-draw effects and the run's metadata). Resumable: tasks with a row are
 # skipped. A failing task prints a FAILED line with its context and the worker continues
 # (InterruptException is rethrown).
+#
+# Review fixes (2026-12-04):
+#   - selftest (h): the gamma-held draw of the outcome slopes (D5 hold) has the conditional mean and
+#     precision of the joint full conditional of b; hysteresis_only on a toy path.
 include(joinpath(@__DIR__, "phase7_diag_lib.jl"))
 using Logging
 
@@ -643,10 +647,40 @@ function selftest()
     lab = copy(st.state_dp.labels)
     diag_sweep!(Xoshiro(4), st, input, D; sweep=Mt + 2, labels=false)
     chk(st.state_dp.labels == lab, "labels = false keeps the partition")
+    ## (h) review fix (2026-12-04): the gamma-held draw of the outcome slopes. (P, s) reproduce
+    ## update_global_slopes!'s draw; the conditional moments of slopes_given_gamma_moments equal the
+    ## covariance form of the joint full conditional N(P^-1 s, P^-1) given b[1:p] = g; and
+    ## update_slopes_given_gamma! draws mean + C.U \ z with those moments
+    sb = deepcopy(st)
+    CM.sync_hyper!(sb, D)
+    P, s = slopes_precision(sb, D)
+    Cj = cholesky(Symmetric(P))
+    s3 = deepcopy(sb)
+    CM.update_global_slopes!(Xoshiro(11), s3, D)
+    bref = Cj \ s + Cj.U \ randn(Xoshiro(11), length(s))
+    rel(a, b) = maximum(abs, a - b) / maximum(abs, b)
+    chk(rel(s3.state_theta[1].beta[D.gidx], bref) < 1e-10, "slopes_precision (P, s) reproduces update_global_slopes!")
+    pg = length(gp)
+    mu = Cj \ s
+    Sg = Matrix(inv(Symmetric(P)))
+    o = (pg + 1):length(s)
+    g2 = mu[1:pg] .+ 0.2
+    mc = mu[o] + Sg[o, 1:pg] * (Sg[1:pg, 1:pg] \ (g2 - mu[1:pg]))
+    Vc = Sg[o, o] - Sg[o, 1:pg] * (Sg[1:pg, 1:pg] \ Sg[1:pg, o])
+    mo, Co = slopes_given_gamma_moments(P, s, g2)
+    chk(rel(mo, mc) < 1e-8 && rel(Matrix(inv(Co)), Vc) < 1e-8,
+        @sprintf("gamma-held conditional mean and covariance == joint full conditional's (rel. err. %.1e, %.1e)", rel(mo, mc), rel(Matrix(inv(Co)), Vc)))
+    s4 = deepcopy(sb)
+    update_slopes_given_gamma!(Xoshiro(12), s4, D, g2)
+    chk(rel(s4.state_theta[1].beta[D.gidx], vcat(g2, mo + Co.U \ randn(Xoshiro(12), length(o)))) < 1e-10,
+        "update_slopes_given_gamma! draws from those moments")
     ## (g) T_t on a toy path
     sep = vcat(fill(0.5, 150), fill(0.01, 150), fill(0.2, 99), [0.05], fill(0.2, 120), fill(0.0, 10))
     ti = trap_indicator(sep)
     chk(ti.events == [(250, :exit), (500, :enter)], "trap indicator events $(ti.events)")
+    sh = vcat(fill(0.2, 50), fill(0.05, 300))      # never below 0.03: stays "in T" by hysteresis only
+    th_ = trap_indicator(sh)
+    chk(hysteresis_only(sh, th_.T; after=100) && !hysteresis_only(sep, ti.T; after=100), "hysteresis_only flags a start-in-T artefact")
     println(isempty(fails) ? "selftest: all passed" : "selftest: $(length(fails)) FAILED")
     return isempty(fails)
 end
