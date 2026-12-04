@@ -81,7 +81,10 @@ end
         data = generate_hedonic_data(80, 4)
         raw = CMS.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
         for model in ("marginal", "gaussian")
-            p = CMS.InputParams(M=20, scale_data=(true, true), verbose=false, model=model, sigma_scale=:hier)
+            ## the move off: this checks the r wiring on 20 sweeps with effects(burn = 0), which with the
+            ## marginal default (collapsed_move = :all, Phase 6e) would be adaptive sweeps
+            p = CMS.InputParams(M=20, scale_data=(true, true), verbose=false, model=model, sigma_scale=:hier,
+                                collapsed_move=:none)
             rng = Xoshiro(2)
             init = CMS.dpm_init(raw, setup_default_priors(raw; J = model == "gaussian" ? 1 : 10), p; rng=rng)
             @test init[1].state_hyper.r == [0.153, 0.153]

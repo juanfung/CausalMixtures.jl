@@ -242,8 +242,12 @@ end
 @testset "wiring: defaults and validation" begin
     p = CMC.InputParams()
     @test p.collapsed_move == :none && p.collapsed_steps == 1 && p.collapsed_adapt == 1000
-    @test CMC.InputParams(model="marginal").collapsed_move == :none
-    @test CMC.InputParams(model="gaussian").collapsed_move == :none
+    ## Phase 6e: :all is the default for marginal only
+    @test CMC.InputParams(model="marginal").collapsed_move == :all
+    for model in ("gaussian", "dpm", "blocked", "fmn")
+        @test CMC.InputParams(model=model).collapsed_move == :none
+    end
+    @test CMC.InputParams(model="marginal", collapsed_move=:none).collapsed_move == :none
     @test_throws ArgumentError CMC.InputParams(collapsed_move=:nope)
     @test_throws ArgumentError CMC.InputParams(collapsed_steps=0)
     @test_throws ArgumentError CMC.InputParams(collapsed_adapt=-1)
@@ -266,6 +270,13 @@ end
     @test_throws ArgumentError CMC.dpm_init(raw0, pr0, p0)
     p0.collapsed_move = :none
     @test CMC.dpm_init(raw0, pr0, p0) isa Tuple
+    ## with the marginal default (Phase 6e) the message names the default and the way out
+    p0 = CMC.InputParams(M=1, verbose=false, model="marginal", slopes=:cluster, hierarchical=false)
+    err = try CMC.dpm_init(raw0, pr0, p0); nothing catch e; e end
+    @test err isa ArgumentError && occursin("default for model = \"marginal\"", err.msg) &&
+          occursin("collapsed_move = :none", err.msg) && occursin("intercept", err.msg)
+    p0 = CMC.InputParams(M=1, verbose=false, model="marginal", slopes=:cluster, hierarchical=false, collapsed_move=:none)
+    @test CMC.dpm_init(raw0, pr0, p0) isa Tuple
     ## a state built for the move gets a k x k identity proposal
     st, _ = cm_setup("marginal", :common, :all)
     @test st.state_sampler.collapsed.Cinv == Matrix(1.0I, 5, 5) && st.state_sampler.collapsed.lambda == 1.0
@@ -278,7 +289,8 @@ end
     raw = CMC.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
     pr = setup_default_priors(raw; J = model == "gaussian" ? 1 : 5)
     runs = map(((1, 1000), (4, 7))) do (s, a)
-        p = CMC.InputParams(M=20, scale_data=(true, true), verbose=false, model=model, collapsed_steps=s, collapsed_adapt=a)
+        p = CMC.InputParams(M=20, scale_data=(true, true), verbose=false, model=model, collapsed_steps=s, collapsed_adapt=a,
+                            collapsed_move=:none)   # explicit: the marginal default is :all since Phase 6e
         rng = Xoshiro(11)
         st, _, out = CMC.dpm!(CMC.dpm_init(raw, pr, p; rng=rng)...; rng=rng)
         (st, out)
@@ -331,6 +343,80 @@ end
     @test a3.lambda == a2.lambda && a3.Cinv == a2.Cinv && a3.nhess == a2.nhess && a3.rate_adapt == a2.rate_adapt
     @test a3.prop > a2.prop && 0 < a3.rate < 1
     @test st.state_sampler.batch_m == 80
+end
+
+## the warnings of the move's adaptive sweeps (Phase 6e); messages matched on their key phrases
+## (the warning messages, the value) of f()
+function warn_logs(f)
+    logs, v = Test.collect_test_logs(f; min_level=Base.CoreLogging.Warn)
+    return [string(l.message) for l in logs], v
+end
+adapt_logs(f) = first(warn_logs(f))
+n_dpm_warn(logs) = count(m -> occursin("adaptive sweeps, which are not draws", m), logs)
+n_eff_warn(logs) = count(m -> occursin("effects: collapsed_move", m), logs)
+
+@testset "Phase 6e: the marginal default runs the move; adaptation warnings" begin
+    data = generate_hedonic_data(150, 4)
+    raw = CMC.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
+    pr = setup_default_priors(raw; J=3)
+    ## defaults (collapsed_move = :all) with a short adaptation
+    p = CMC.InputParams(M=30, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20)
+    @test p.collapsed_move == :all
+    rng = Xoshiro(8)
+    st, input, out = CMC.dpm_init(raw, pr, p; rng=rng)
+    logs, (st, input, out) = warn_logs(() -> CMC.dpm!(st, input, out; rng=rng))
+    a = collapsed_acceptance(st)
+    @test a.prop > 0 && a.nhess > 0 && 0 <= a.rate <= 1          # sweeps 21-30 after adaptation
+    @test out.sweep0 == 0 && length(out.out_dp) == 30
+    @test n_dpm_warn(logs) == 0                                  # 30 > collapsed_adapt sweeps
+    ## (b) effects: the first kept draw, burn + 1, is sweep burn + 1; adaptive up to sweep 20
+    for (burn, w) in ((0, 1), (19, 1), (20, 0), (25, 0))
+        @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=burn, n_g0=0))) == w
+    end
+    ## continuing into the same output keeps its start (sweep0 = 0)
+    input.params.M = 10
+    st, input, out = CMC.dpm!(st, input, out; rng=rng)
+    @test out.sweep0 == 0 && length(out.out_dp) == 40
+    @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=5, n_g0=0))) == 1
+    ## the continuation pattern with a fresh output: its draws start after sweep 40, all post-adaptation
+    out2 = CMC.GibbsOut(0)
+    logs = adapt_logs(() -> CMC.dpm!(st, input, out2; rng=rng))
+    @test out2.sweep0 == 40 && length(out2.out_dp) == 10 && n_dpm_warn(logs) == 0
+    @test n_eff_warn(adapt_logs(() -> CMC.effects(out2, input; rng=Xoshiro(1), burn=0, n_g0=0))) == 0
+
+    ## (a) dpm!: warns while the chain has run <= collapsed_adapt sweeps, also with verbose = false
+    p = CMC.InputParams(M=10, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20)
+    rng = Xoshiro(9)
+    st, input, out = CMC.dpm_init(raw, pr, p; rng=rng)
+    logs = adapt_logs(() -> CMC.dpm!(st, input, out; rng=rng))     # sweeps 1-10
+    @test n_dpm_warn(logs) == 1
+    out3 = CMC.GibbsOut(0)
+    logs = adapt_logs(() -> CMC.dpm!(st, input, out3; rng=rng))    # sweeps 11-20: still adapting
+    @test n_dpm_warn(logs) == 1 && out3.sweep0 == 10
+    ## (b) with sweep0 = 10: draw s is sweep 10 + s, adaptive up to s = 10
+    @test n_eff_warn(adapt_logs(() -> CMC.effects(out3, input; rng=Xoshiro(1), burn=9, n_g0=0))) == 1
+    @test n_eff_warn(adapt_logs(() -> CMC.effects(out3, input; rng=Xoshiro(1), burn=10, n_g0=0))) == 0
+    logs = adapt_logs(() -> CMC.dpm!(st, input, CMC.GibbsOut(0); rng=rng))   # sweeps 21-30
+    @test n_dpm_warn(logs) == 0
+
+    ## (b) with thin: draw s is sweep 3s, adaptive up to s = 6 (sweep 18 <= 20 < 21)
+    p = CMC.InputParams(M=30, thin=3, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20)
+    rng = Xoshiro(10)
+    st, input, out = CMC.dpm!(CMC.dpm_init(raw, pr, p; rng=rng)...; rng=rng)
+    @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=5, n_g0=0))) == 1
+    @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=6, n_g0=0))) == 0
+
+    ## no warnings with the move off (gaussian default; marginal with collapsed_move = :none)
+    for (model, J, mv) in (("gaussian", 1, nothing), ("marginal", 3, :none))
+        kw = mv === nothing ? (;) : (; collapsed_move=mv)
+        p = CMC.InputParams(; M=10, scale_data=(true, true), verbose=false, model=model, collapsed_adapt=20, kw...)
+        @test p.collapsed_move == :none
+        rng = Xoshiro(11)
+        st, input, out = CMC.dpm_init(raw, setup_default_priors(raw; J=J), p; rng=rng)
+        logs, (st, input, out) = warn_logs(() -> CMC.dpm!(st, input, out; rng=rng))
+        @test n_dpm_warn(logs) == 0
+        @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=0, n_g0=0))) == 0
+    end
 end
 
 end
