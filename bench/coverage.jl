@@ -19,7 +19,8 @@
 #   move=none (collapsed_move: none, outcome or all; pinned to none by default, so the recorded
 #   tiers reproduce after the Phase 6e marginal default :all. With a move, the burn-in is raised to
 #   at least cld(collapsed_adapt, thin) saved draws, collapsed_adapt = 1000, the adaptive sweeps.
-#   The move is the last CSV column, and resuming matches it: rows without the column are none.)
+#   The move is the last CSV column; one file set holds one move, and files without the column
+#   are move none: a run with another move, or appending to such a file, stops with an error.)
 # Each replication's data and chains are seeded from hash((cell, rep, seed)), so results do not
 # depend on the thread schedule.
 using CausalMixtures, Random, Statistics, Printf
@@ -56,15 +57,23 @@ const HEADER = "scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,w
 cells = [(sc, n, r2, iv, pr) for sc in scenarios for n in ns for r2 in r2s for iv in ivs for pr in priors]
 cellkey(c) = join(string.(c), "|") * "|$diagnostic"
 
-## finished (cell, rep) pairs from every file of this run (the base file and its shards)
+## finished (cell, rep) pairs from every file of this run (the base file and its shards). A file set
+## holds one move only (rows of a file whose header has no `move` column, from before Phase 6e, are
+## move none): a run with another move, or an append to a file without the column, is an error.
 done = Set{Tuple{String,Int}}()
 dir, bn = dirname(base), basename(base)
 for f in readdir(isempty(dir) ? "." : dir; join=true)
     (startswith(basename(f), bn) && endswith(f, ".csv")) || continue
-    for line in Iterators.drop(eachline(f), 1)
+    ls = readlines(f)
+    isempty(ls) && continue
+    mi = findfirst(==("move"), split(ls[1], ","))
+    f == outfile && mi === nothing &&
+        error("$f has no move column (written before Phase 6e): write this run to a new out=")
+    for line in ls[2:end]
         fl = split(line, ",")
         length(fl) < 8 && continue
-        (length(fl) >= 33 ? fl[33] : "none") == string(move) || continue
+        mv = mi === nothing ? "none" : fl[mi]
+        mv == string(move) || error("$f holds move=$mv rows, this run is move=$move: use another out=")
         push!(done, (join(fl[1:6], "|"), parse(Int, fl[7])))
     end
 end
