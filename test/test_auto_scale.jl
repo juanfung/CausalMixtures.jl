@@ -41,7 +41,12 @@ const CMA = CausalMixtures
         data = generate_hedonic_data(500, 1234)
         raw = CMA.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
         pr = setup_default_priors(raw; r=:auto, J=1)
-        params = CMA.InputParams(M=20_000, thin=4, scale_data=(true, true), verbose=false, model="gaussian")
+        ## r = :auto only takes effect with sigma_scale = :fixed: under the :hier default (Task 0,
+        ## 942ecdb) it is just the starting value of the learned r, and this check (Phase 6a) would
+        ## test the learned scale instead (its PATU 2.5% bound sits on the population truth).
+        ## collapsed_move = :none keeps the check independent of the move's default.
+        params = CMA.InputParams(M=20_000, thin=4, scale_data=(true, true), verbose=false, model="gaussian",
+                                 sigma_scale=:fixed, collapsed_move=:none)
         effs = map(1:4) do c
             rng = Xoshiro(20261121 + c)
             _, input, out = CMA.dpm!(CMA.dpm_init(raw, pr, params; rng=rng)...; rng=rng)
