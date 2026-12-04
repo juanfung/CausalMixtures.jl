@@ -32,7 +32,9 @@
 #        holding (gamma, m, tau2), then 2800 free sweeps.
 #   D6   the 14 trapped reps x 4 chains x arms 0 (default), 1 (hold (m, tau2) at the hyperprior
 #        means for sweeps 1-500), 2 (hold b and (m, tau2) at a one-cluster fit for sweeps 1-500;
-#        the fit: 300 sweeps of the frozen-label sweep from a J = 1 start, means over all 300).
+#        the fit: 300 sweeps of the frozen-label sweep from a J = 1 start, means over sweeps 101-300
+#        (review fix 2026-12-04; was 1-300)). If arm 2 passes R6, F6 must hold the same set: all of b
+#        (selection and outcome slopes) and (m, tau2).
 #   D3   (conditional) every chain of the reps in <tracedir>/D3_reps.txt (written by the summary
 #        when its trigger fires): 12,000 more sweeps from D1's end state.
 #   stage2  D2, D5 and D6 in one task list (one sharded pass).
@@ -58,6 +60,8 @@
 #     precision of the joint full conditional of b; hysteresis_only on a toy path.
 #   - D5: the R5 refitted barrier uses the (p + 3) eps Jacobian (a_d re-optimized, not scaled), from the
 #     path's own value at eps = 0; barrier_rule = min of it and its Laplace version.
+#   - D6: the one-cluster fit averages sweeps 101-300 (not 1-300); arm 2 holds all of b, so a passing
+#     arm 2 means F6 must hold all of b and (m, tau2).
 include(joinpath(@__DIR__, "phase7_diag_lib.jl"))
 using Logging
 
@@ -75,7 +79,7 @@ const SC = M / 6000
 sc(x) = SC == 1 ? x : max(THIN, THIN * round(Int, x * SC / THIN))   # exact at full length
 const M_D2, M_D3 = M, sc(12_000)
 const HOLD_D5, REL_D5 = sc(200), sc(2800)
-const HOLD_D6, FIT_D6 = sc(500), sc(300)
+const HOLD_D6, FIT_D6, FITBURN_D6 = sc(500), sc(300), sc(100)   # review fix: fit means over sweeps 101-300
 const SNAPS = Set(sc(s) for s in 1725:225:6000)
 const BURN_DRAWS = (M ÷ THIN) ÷ 4                 # 6d: the first 25% of the saved draws
 const BURN_SWEEPS = BURN_DRAWS * THIN
@@ -461,9 +465,11 @@ function d6_fit(R, p)
     bs, ms, ts = zeros(length(D.gidx)), zeros(3), zeros(3)
     for m in 1:FIT_D6
         diag_sweep!(frng, st, input, D; sweep=m, labels=false)
+        m > FITBURN_D6 || continue
         bs .+= st.state_theta[1].beta[D.gidx]; ms .+= st.state_hyper.m; ts .+= st.state_hyper.tau2
     end
-    return (b=bs ./ FIT_D6, m=ms ./ FIT_D6, tau2=ts ./ FIT_D6)
+    nf = FIT_D6 - FITBURN_D6
+    return (b=bs ./ nf, m=ms ./ nf, tau2=ts ./ nf)
 end
 
 function run_D6(t)
