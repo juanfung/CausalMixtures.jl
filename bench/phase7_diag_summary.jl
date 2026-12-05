@@ -45,21 +45,25 @@
 #       the end of the 3000 sweeps.
 #   (e) R6: "in T after sweep 1500" = T_t = 1 at some sweep in 1501-6000. Also reported: T at sweep
 #       1500, and T for more than 20% of sweeps 1501-6000.
-#   (f) "D1: b or tau2 alone, not the partition, holds chains in T" (section 3 stop row). At every
-#       escape (first exit from T), the scale lead = t_q - t_s, where t_s is the start of the final
-#       run of saved draws with S_t off before the exit (infinite if S_t is on at the exit) and t_q
-#       is the first sweep of the final run with the separated share <= 0.10 before the exit (the
-#       partition leaving the sorted region for good). Escapes are classed "scale first, partition
-#       follows" (100 <= lead <= 500: the partition stayed sorted until the scale deflated, then
-#       unsorted promptly: the scale gated the escape), "together" (|lead| < 100: a joint lock),
-#       "partition first" (lead <= -100, or S still on at the exit) and "partition persists"
-#       (lead > 500: the sorted partition outlived the inflated scale by > 500 sweeps, so the
-#       partition held itself), and "scale never inflated" (S off throughout the initial phase).
-#       The check FIRES (stop and re-plan) when there are >= 5 escapes and >= 2/3 of them are
-#       "scale first, partition follows". Reported too: the same classes for
-#       tau2_d > 4 and ||gamma|| > 1.3 separately, for the escapes after the burn-in, and the
-#       chain-time shares of S without T and T without S (a large T-without-S share means sorted
-#       partitions persist at a normal scale, which argues against firing).
+#   (f) "D1: b or tau2 alone, not the partition, holds chains in T" (section 3 stop row).
+#       Review fix (2026-12-04), replacing the threshold-based version:
+#       - only escapes (first exits from T) after the burn-in, i.e. chains held in T > 1500 sweeps;
+#       - threshold-free crossing times: for the separated share, log tau2_d and log ||gamma|| (saved
+#         draws, ~100-sweep moving average), the last passage through the halfway level between the
+#         in-T median (first half of sweeps 100 to ex-200) and the post-escape median (ex+200 to ex+1500);
+#       - lead = crossing(share) - crossing(scale), scale = the earlier of the two scale series;
+#         classes "scale first, partition follows" (100 <= lead <= 500), "together" (|lead| < 100),
+#         "partition first" (lead <= -100), "partition persists" (lead > 500);
+#       - FIRES (stop and re-plan) only if (D1) >= 5 classifiable late escapes with >= 2/3 "scale
+#         first, partition follows" AND (D5) the pure-path barrier is < 20 nats in >= 2/3 of the
+#         in-T states (the scale can move with the partition fixed). The D5 joint reset outcome is
+#         reported here too (an escaping reset is evidence for "the scale alone").
+#       Also reported: each scale series separately, all escapes (descriptive), and the chain-time
+#       shares of S without T and T without S.
+#   Review fixes (2026-12-04) also: R1 printed under T alone when the union is used; chains in T
+#   after sweep 1000 only by the start-in-T hysteresis (share never > 0.10 after sweep 1000) are
+#   flagged "h" in R1 (with R1 also given counting them as not in T) and counted separately in R6;
+#   R5 uses the (p + 3) eps refitted path and its Laplace version (see (d)).
 include(joinpath(@__DIR__, "phase7_diag_lib.jl"))
 
 const ARGD = Dict(split(a, "=")[1] => split(a, "=")[2] for a in ARGS)
@@ -141,9 +145,9 @@ prln("Disagreement: ", fmt(100dis; d=1), "% of chain-time. ",
      USE_UNION ? "**More than 10%: R1 and R3 use the union T or S (per saved draw).**" : "At most 10%: R1 and R3 use T_t.", "\n")
 
 ## the indicator used by R1 / R3, at sweep resolution (T) or saved-draw resolution (union)
-function rule_indicator(k)
+function rule_indicator(k, union::Bool=USE_UNION)
     d = D1[k]
-    if USE_UNION
+    if union
         return (t=Int.(d.sweeps), x=TI[k].T[d.sweeps] .| Sd(d))
     else
         return (t=collect(1:length(TI[k].T)), x=TI[k].T)
@@ -161,35 +165,50 @@ function series_spells(t, x, after)
 end
 rule_spells(k) = USE_UNION ? (ri = rule_indicator(k); series_spells(ri.t, ri.x, AFTER)) :
                              [s for s in entry_spells(TI[k].events, length(TI[k].T)) if s.entry > AFTER]
-function rule_frac_post(k)
-    ri = rule_indicator(k)
+function rule_frac_post(k, union::Bool=USE_UNION)
+    ri = rule_indicator(k, union)
     w = findall(>(BURN), ri.t)
     return mean(ri.x[w])
 end
 
+## review fix (2026-12-04): chains "in T" after sweep AFTER only through the start-in-T hysteresis
+## (the share never exceeds 0.10 after sweep AFTER); flagged "h" in R1 and reported separately
+HYST = Set(k for k in chains if hysteresis_only(D1[k].sep_sweep, TI[k].T; after=AFTER))
+
 ## --------------------------------------------------------------------------- #
-## R1
+## R1. Review fixes (2026-12-04): when the union is used, R1 is also printed under T alone; chains
+## in T by hysteresis only are flagged "h", and R1 is also given with their T share set to 0.
+
+function r1_table(union::Bool)
+    prln("### R1 under ", union ? "the union T or S" : "T alone", "\n")
+    prln("| r2 | rep | 6d class | R-hat PATE | R-hat PATU | stuck | chain T share (post-burn-in; h: hysteresis only) | R1 class | R1 class, h chains as not in T |\n|---|---|---|---|---|---|---|---|---|")
+    nstuck = ntr = nsl = nsl_h = 0
+    for (r2, rep) in sort(unique((k[1], k[2]) for k in chains))
+        ks = [(r2, rep, ch) for ch in 1:4 if haskey(D1, (r2, rep, ch))]
+        length(ks) == 4 || (prln("| $r2 | $rep | $(repclass(r2, rep)) | | | | only $(length(ks)) chains | | |"); continue)
+        rp = rhat([D1[k].effects.pate for k in ks]); ru = rhat([D1[k].effects.patu for k in ks])
+        stuck = max(rp, ru) > 1.1
+        fr = [rule_frac_post(k, union) for k in ks]
+        frh = [k in HYST ? 0.0 : f for (k, f) in zip(ks, fr)]
+        cls = !stuck ? "not stuck" : any(>(0.20), fr) ? "trapped" : "slow"
+        clsh = !stuck ? "not stuck" : any(>(0.20), frh) ? "trapped" : "slow"
+        nstuck += stuck; ntr += cls == "trapped"; nsl += cls == "slow"; nsl_h += clsh == "slow"
+        prln("| $r2 | $rep | $(repclass(r2, rep)) | $(fmt(rp; d=3)) | $(fmt(ru; d=3)) | $(Int(stuck)) | ",
+             join([fmt(f) * (k in HYST ? "h" : "") for (k, f) in zip(ks, fr)], " "), " | $cls | $clsh |")
+    end
+    prln()
+    r1 = nstuck == 0 ? NaN : nsl / nstuck
+    prln("Stuck reps: $nstuck (trapped $ntr, slow $nsl). Slow share ", fmt(100r1; d=1), "% (with h chains as not in T: ",
+         fmt(nstuck == 0 ? NaN : 100nsl_h / nstuck; d=1), "%). ",
+         "**R1", union ? " (union)" : "", ": ", isnan(r1) ? "no stuck reps" : r1 >= 0.4 ? "slow >= 40% of stuck: (i) is a co-primary target." :
+         "slow < 40% of stuck: (ii) is the primary target.", "**\n")
+end
 
 prln("## R1: trapped vs slow among the stuck reps (D1)\n")
-reps = sort(unique((k[1], k[2]) for k in chains))
-nstuck = ntr = nsl = 0
-prln("| r2 | rep | 6d class | R-hat PATE | R-hat PATU | stuck | chain T share (post-burn-in) | R1 class |\n|---|---|---|---|---|---|---|---|")
-r1rows = Dict{Tuple{Float64,Int},String}()
-for (r2, rep) in reps
-    ks = [(r2, rep, ch) for ch in 1:4 if haskey(D1, (r2, rep, ch))]
-    length(ks) == 4 || (prln("| $r2 | $rep | $(repclass(r2, rep)) | | | | only $(length(ks)) chains | |"); continue)
-    rp = rhat([D1[k].effects.pate for k in ks]); ru = rhat([D1[k].effects.patu for k in ks])
-    stuck = max(rp, ru) > 1.1
-    fr = [rule_frac_post(k) for k in ks]
-    cls = !stuck ? "not stuck" : any(>(0.20), fr) ? "trapped" : "slow"
-    r1rows[(r2, rep)] = cls
-    global nstuck += stuck; global ntr += cls == "trapped"; global nsl += cls == "slow"
-    prln("| $r2 | $rep | $(repclass(r2, rep)) | $(fmt(rp; d=3)) | $(fmt(ru; d=3)) | $(Int(stuck)) | $(join(fmt.(fr), " ")) | $cls |")
-end
-prln()
-r1 = nstuck == 0 ? NaN : nsl / nstuck
-prln("Stuck reps: $nstuck (trapped $ntr, slow $nsl). Slow share ", fmt(100r1; d=1), "%. ",
-     "**R1: ", isnan(r1) ? "no stuck reps" : r1 >= 0.4 ? "slow >= 40% of stuck: (i) is a co-primary target." : "slow < 40% of stuck: (ii) is the primary target.", "**\n")
+prln("Chains in T after sweep $AFTER by hysteresis only (share never > 0.10 after sweep $AFTER): ",
+     isempty(HYST) ? "none" : join(["$(k[1]):$(k[2]):$(k[3])" for k in sort(collect(HYST))], " "), ".\n")
+r1_table(USE_UNION)
+USE_UNION && r1_table(false)
 
 ## --------------------------------------------------------------------------- #
 ## escape times
@@ -313,44 +332,66 @@ end
 prln("\nMedians over chains; IAT = 3 x draws / ESS (raw trace, `ess_mean`).\n")
 
 ## --------------------------------------------------------------------------- #
-## (f) b or tau2 alone
+## (f) b or tau2 alone. Review fix (2026-12-04): only escapes after the burn-in (chains held in T for
+## more than 1500 sweeps); threshold-free crossing times; the stop also needs D5.
 
-prln("## Does b or tau2 alone, not the partition, hold chains in T? (D1; interpretation (f))\n")
-function lead_at_escape(d, ti, Sx)
-    ex = first_exit(ti.events)
-    ex === nothing && return nothing
-    sw = Int.(d.sweeps)
-    sep = d.sep_sweep
-    ## t_q: first sweep of the final run with sep <= 0.10 before the exit
-    lastsorted = findlast(>(T_ENTER), sep[1:ex])
-    tq = lastsorted === nothing ? 1 : lastsorted + 1
-    ## t_s: start of the final run of saved draws with S off before the exit
-    idx = findall(<=(ex), sw)
-    isempty(idx) && return (lead=-Inf, tq=tq, ts=Inf)
-    Sx[idx[end]] && return (lead=-Inf, tq=tq, ts=Inf)
-    lastS = findlast(identity, Sx[idx])
-    lastS === nothing && return (lead=Inf, tq=tq, ts=-Inf)   # S never on: the partition alone was sorted
-    ts = sw[idx[lastS]] + 1
-    return (lead=tq - ts, tq=tq, ts=ts)
-end
-## escape classes by the scale lead (interpretation (f))
+prln("## Does b or tau2 alone, not the partition, hold chains in T? (D1 + D5; interpretation (f))\n")
+SMW = max(3, round(Int, 33 * SC))          # moving-average window, saved draws (~100 sweeps)
+WIN = sc(1500)                             # post-escape median window [ex + GAP, ex + WIN]
+T0W = sc(100)                              # the in-T window starts at sweep T0W
+GAP = sc(200)
 LMAX = sc(500)
-fclass(l) = l == Inf ? 5 : l >= LEAD && l <= LMAX ? 1 : abs(l) < LEAD ? 2 : (l <= -LEAD || l == -Inf) ? 3 : 4
-leads = Dict{String,Vector{Tuple{Float64,Int}}}()
-for (nm, f) in (("S", Sd), ("tau2_d > 4", d -> col(d, "t2_d") .> 4), ("||gamma|| > 1.3", d -> col(d, "gnorm") .> 1.3))
-    leads[nm] = Tuple{Float64,Int}[]
-    for k in chains
-        l = lead_at_escape(D1[k], TI[k], f(D1[k]))
-        l === nothing || push!(leads[nm], (l.lead, first_exit(TI[k].events)))
-    end
+movavg(x, w) = (h = w ÷ 2; [mean(x[max(1, i - h):min(end, i + h)]) for i in eachindex(x)])
+## crossing time of a smoothed series around the exit ex (the first exit, so the chain is in T on
+## [1, ex]): the sweep after the last saved draw in [T0W, ex + GAP] on the in-T side of the halfway
+## level between the in-T median (the first half of the draws in [T0W, ex - GAP], surely trapped)
+## and the post-escape median ([ex + GAP, ex + WIN]); nothing when either has < 10 draws or the
+## medians are equal
+function crossing(sw, x, ex)
+    xs = movavg(x, SMW)
+    iT0 = findall(s -> T0W <= s <= ex - GAP, sw)
+    iT = iT0[1:(length(iT0) ÷ 2)]
+    iU = findall(s -> ex + GAP <= s <= ex + WIN, sw)
+    (length(iT) >= 10 && length(iU) >= 10) || return nothing
+    mT, mU = median(xs[iT]), median(xs[iU])
+    mT == mU && return nothing
+    h = (mT + mU) / 2
+    inT(v) = mT > mU ? v > h : v < h
+    iw = findall(s -> T0W <= s <= ex + GAP, sw)
+    last_ = findlast(i -> inT(xs[i]), iw)
+    return last_ === nothing ? Float64(sw[iw[1]]) : (last_ == length(iw) ? Float64(sw[iw[end]]) : Float64(sw[iw[last_ + 1]]))
 end
-prln("| scale indicator | escapes | scale first, partition follows ($LEAD <= lead <= $LMAX) | together (abs(lead) < $LEAD) | partition first (lead <= -$LEAD or scale on at exit) | partition persists (lead > $LMAX) | scale never inflated before the escape | median finite lead |\n|---|---|---|---|---|---|---|---|")
-for nm in ("S", "tau2_d > 4", "||gamma|| > 1.3"), late in (false, true)
-    l = [x[1] for x in leads[nm] if !late || x[2] > BURN]
+fclass(l) = l >= LEAD && l <= LMAX ? 1 : abs(l) < LEAD ? 2 : l <= -LEAD ? 3 : 4
+fres = []
+for k in chains
+    ex = first_exit(TI[k].events)
+    ex === nothing && continue
+    d = D1[k]
+    sw = Int.(d.sweeps)
+    cs = crossing(sw, col(d, "sep"), ex)
+    ct = crossing(sw, log.(col(d, "t2_d")), ex)
+    cg = crossing(sw, log.(col(d, "gnorm")), ex)
+    push!(fres, (k=k, ex=ex, c_sep=cs, c_tau=ct, c_gam=cg))
+end
+lead_of(r, f) = (r.c_sep === nothing || f(r) === nothing) ? nothing : r.c_sep - f(r)
+scalelead(r) = (lt = lead_of(r, x -> x.c_tau); lg = lead_of(r, x -> x.c_gam);
+                lt === nothing && lg === nothing ? nothing : max(something(lt, -Inf), something(lg, -Inf)))
+prln("Escapes after sweep $BURN (chains held in T > $BURN sweeps). Crossing time: the last passage of the smoothed ",
+     "series ($SMW-draw moving average) through the halfway level between its in-T median (the first half of sweeps $T0W to ex - $GAP) ",
+     "and its post-escape median (ex + $GAP to ex + $WIN). Lead = crossing(separated share) - crossing(scale): ",
+     "positive means the scale crossed first. Scale = the earlier of log tau2_d and log ||gamma||.\n")
+prln("| scale series | escapes after $BURN | classifiable | scale first, partition follows ($LEAD <= lead <= $LMAX) | together (abs(lead) < $LEAD) | partition first (lead <= -$LEAD) | partition persists (lead > $LMAX) | median lead |\n|---|---|---|---|---|---|---|---|")
+late = [r for r in fres if r.ex > BURN]
+cls_scale = Int[]
+for (nm, f) in (("scale (earlier of the two)", scalelead), ("log tau2_d", r -> lead_of(r, x -> x.c_tau)), ("log ||gamma||", r -> lead_of(r, x -> x.c_gam)))
+    l = Float64[x for x in (f(r) for r in late) if x !== nothing]
     cl = fclass.(l)
-    prln("| $nm$(late ? " (escapes after sweep $BURN)" : "") | $(length(l)) | $(count(==(1), cl)) | $(count(==(2), cl)) | $(count(==(3), cl)) | $(count(==(4), cl)) | $(count(==(5), cl)) | ",
-         fmt(medf(filter(isfinite, l)); d=0), " |")
+    nm == "scale (earlier of the two)" && append!(cls_scale, cl)
+    prln("| $nm | $(length(late)) | $(length(l)) | $(count(==(1), cl)) | $(count(==(2), cl)) | $(count(==(3), cl)) | $(count(==(4), cl)) | $(fmt(medf(l); d=0)) |")
 end
+lall = Float64[x for x in (scalelead(r) for r in fres) if x !== nothing]
+prln("\nAll escapes (descriptive): $(length(fres)), classifiable $(length(lall)), scale first $(count(==(1), fclass.(lall))), ",
+     "together $(count(==(2), fclass.(lall))), partition first $(count(==(3), fclass.(lall))), persists $(count(==(4), fclass.(lall))).\n")
 sT = sS = nall = 0
 for k in chains
     d = D1[k]
@@ -358,12 +399,28 @@ for k in chains
     Tt = TI[k].T[d.sweeps[w]]; St = Sd(d)[w]
     global sT += count(Tt .& .!St); global sS += count(St .& .!Tt); global nall += length(w)
 end
-cS = fclass.([x[1] for x in leads["S"]])
-FIRE_F = length(cS) >= 5 && count(==(1), cS) >= 2 / 3 * length(cS)
-prln("\nAfter sweep $AFTER: S without T on ", fmt(100sS / max(nall, 1); d=1), "% and T without S on ", fmt(100sT / max(nall, 1); d=1),
+prln("After sweep $AFTER: S without T on ", fmt(100sS / max(nall, 1); d=1), "% and T without S on ", fmt(100sT / max(nall, 1); d=1),
      "% of chain-time.\n")
-prln("**Check (f): ", FIRE_F ? "FIRES: in >= 2/3 of escapes the partition stayed sorted until the scale deflated, then followed within $LMAX sweeps: b or tau2 alone holds chains in T. STOP AND RE-PLAN (brief section 7)." :
-     "does not fire: at escapes the partition does not merely follow the scale.", "**\n")
+D1_F = length(cls_scale) >= 5 && count(==(1), cls_scale) >= 2 / 3 * length(cls_scale)
+## the D5 condition: the scale can move with the partition fixed (pure-path barrier < 20 nats in
+## >= 2/3 of in-T states); and the D5 reset, an escape being evidence for "the scale alone"
+D5f = load_dir("D5")
+if isempty(D5f)
+    D5_F = false
+    prln("D5: no traces yet: the stop cannot fire before D5 has run.\n")
+else
+    st5 = [x for d in values(D5f) for x in d.profiles if x.inT]
+    sh5 = count(x -> x.barrier_pure < 20, st5) / max(length(st5), 1)
+    D5_F = !isempty(st5) && sh5 >= 2 / 3
+    nres = length(D5f); nout5 = count(d -> d.reset.stays_out, values(D5f)); nex5 = count(d -> d.reset.exit !== nothing, values(D5f))
+    prln("D5: pure-path barrier < 20 nats in ", count(x -> x.barrier_pure < 20, st5), " of ", length(st5), " in-T states (",
+         fmt(100sh5; d=0), "%). Joint reset (the scale moved with the partition fixed): ", nex5, " of ", nres, " chains exit T, ",
+         nout5, " stay out (an escaping reset is evidence for 'the scale alone').\n")
+end
+FIRE_F = D1_F && D5_F
+prln("**Check (f): D1 part ", D1_F ? "met" : "not met", " (>= 5 classifiable escapes after sweep $BURN, >= 2/3 'scale first, partition follows'); ",
+     "D5 part ", isempty(D5f) ? "pending" : D5_F ? "met" : "not met", " (pure-path barrier < 20 nats in >= 2/3 of in-T states). ",
+     FIRE_F ? "FIRES: b or tau2 alone holds chains in T. STOP AND RE-PLAN (brief section 7)." : "Does not fire.", "**\n")
 
 ## --------------------------------------------------------------------------- #
 ## R2 (D2)
@@ -439,12 +496,12 @@ prln("## R6: burn-in holds (D6)\n")
 if isempty(D6)
     prln("No D6 traces.\n")
 else
-    prln("| arm | chains | in T after sweep $BURN (primary) | T at sweep $BURN | T > 20% of sweeps after $BURN | union T or S after $BURN | escape median |\n|---|---|---|---|---|---|---|")
-    cnt = Dict{String,Int}()
+    prln("| arm | chains | in T after sweep $BURN (primary) | T at sweep $BURN | T > 20% of sweeps after $BURN | union T or S after $BURN | h: in T by hysteresis only after $AFTER | primary, h chains excluded | escape median |\n|---|---|---|---|---|---|---|---|---|")
+    cnt = Dict{String,Int}(); cnth = Dict{String,Int}()
     for arm in ("0", "1", "2")
         ks = [k for k in keys(D6) if k[4] == arm]
         isempty(ks) && continue
-        a = b = c = u = 0
+        a = b = c = u = nh = ah = 0
         es = Float64[]
         for k in ks
             d = D6[k]
@@ -453,15 +510,20 @@ else
             w = findall(>(BURN), d.sweeps)
             u += any(ti.T[d.sweeps[w]] .| Sd(d)[w])
             ex = first_exit(ti.events); push!(es, ex === nothing ? Inf : ex)
+            h = hysteresis_only(d.sep_sweep, ti.T; after=AFTER)     # review fix (2026-12-04)
+            nh += h; ah += any(ti.T[(BURN + 1):end]) && !h
         end
-        cnt[arm] = a
-        prln("| $arm | $(length(ks)) | $a | $b | $c | $u | $(fmt(median(es); d=0)) |")
+        cnt[arm] = a; cnth[arm] = ah
+        prln("| $arm | $(length(ks)) | $a | $b | $c | $u | $nh | $ah | $(fmt(median(es); d=0)) |")
     end
     c0 = get(cnt, "0", 0)
     valid = c0 >= 6
     prln("\n**R6: ", !valid ? "arm 0 has $c0 < 6 chains in T: inconclusive." :
          join(["arm $a: $(get(cnt, a, 0)) $(get(cnt, a, 0) <= c0 / 3 ? "<=" : ">") 1/3 of $c0$(get(cnt, a, 0) <= c0 / 3 ? ": a cheap burn-in remedy (F6)" : "")"
                for a in ("1", "2") if haskey(cnt, a)], "; "), "**\n")
+    ch0 = get(cnth, "0", 0)
+    prln("R6 with the hysteresis-only chains excluded (reported, no rule): ", ch0 < 6 ? "arm 0 has $ch0 < 6: inconclusive." :
+         join(["arm $a: $(get(cnth, a, 0)) $(get(cnth, a, 0) <= ch0 / 3 ? "<=" : ">") 1/3 of $ch0" for a in ("1", "2") if haskey(cnth, a)], "; "), "\n")
 end
 
 prln("## Flags\n")
