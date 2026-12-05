@@ -1,0 +1,2 @@
+exp,r2,rep,ch,arm,seed,M,secs,s_per_sweep,pate,patt,patu,sep_mean,T_frac_post,escape,n_entries,ess_pate,ess_patu,acc,lambda,extra
+D5,0.95,22,1,,1902088272,3000,37.0,0.01232,0.834922,1.209195,0.551342,0.2472,1.0000,NA,0,2.5,1.6,NaN,NaN,ref_ch=2;n_states=20;n_inT=20;n_barrier_rule_gt20=0;n_barrier_rule_gt20_inT=0;med_barrier_pure=0.3;med_barrier_refit=0.0;reset_exit=NA;reset_reentered=0;stays_out=0;tprof=5.7

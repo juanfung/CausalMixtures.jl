@@ -1,0 +1,1 @@
+gate: all 188 D1 chains reproduce 6d bit for bit

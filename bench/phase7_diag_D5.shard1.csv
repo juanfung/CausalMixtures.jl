@@ -1,0 +1,3 @@
+exp,r2,rep,ch,arm,seed,M,secs,s_per_sweep,pate,patt,patu,sep_mean,T_frac_post,escape,n_entries,ess_pate,ess_patu,acc,lambda,extra
+D5,0.95,20,2,,776934691,3000,24.4,0.00814,0.979683,1.172377,0.835675,0.2557,1.0000,NA,0,10.4,6.7,NaN,NaN,ref_ch=4;n_states=20;n_inT=20;n_barrier_rule_gt20=0;n_barrier_rule_gt20_inT=0;med_barrier_pure=0.3;med_barrier_refit=0.0;reset_exit=NA;reset_reentered=0;stays_out=0;tprof=4.0
+D5,0.5,7,3,,620274858,3000,26.4,0.00881,0.895361,2.142480,-0.188909,0.2178,0.9229,121,0,3.4,19.2,NaN,NaN,ref_ch=4;n_states=20;n_inT=20;n_barrier_rule_gt20=20;n_barrier_rule_gt20_inT=20;med_barrier_pure=95.9;med_barrier_refit=54.4;reset_exit=121;reset_reentered=1;stays_out=0;tprof=3.5
