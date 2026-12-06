@@ -16,10 +16,12 @@
 #   its chains is. Chain means, sds and shares come from the rows (chain_means, chain_sds, chain_sep).
 # - D's trap statistics on the n = 2000 cells come from arm L's saved draws in sweeps 1501-6000
 #   (win_means, win_sds, win_sep; 6d did not save chain sds). Check (pre-stated tolerance, my
-#   choice): for every n = 2000 rep, chain and estimand, |L-window mean - 6d chain mean| <= 0.25 x
-#   the L-window chain sd, AND classifying D's traps with 6d's chain means (L-window sds and shares)
-#   gives the same trapped reps. If the check fails, D's trap statistics are not D's chain: rule 1
-#   and the split-merge rule are void. D's traps are not available on the n = 500 cells (not needed).
+#   choice; review fix 2026-12-06): for every n = 2000 rep, chain and estimand, |L-window mean -
+#   6d chain mean| <= 0.25 x the L-window chain sd. If it fails, L's window is not D's chain: rule 1
+#   and the split-merge rule are void. Rule 1 and the split-merge rule are then computed under BOTH
+#   D trap classifications (means from L's window, or 6d's chain means; sds and shares from L's
+#   window) and are void only if the two verdicts differ. D's traps are not available on the
+#   n = 500 cells (not needed).
 # - Rule 1 (primary): over the two mixture n = 2000 cells pooled (100 reps), the number of reps with
 #   a trapped chain falls from D to F, one-sided exact McNemar p < 0.05 (b = D trapped and F not,
 #   c = the reverse, p = P(Bin(b + c, 1/2) >= b)). Guard: the pooled stuck rate under F is not above
@@ -36,8 +38,9 @@
 #   Otherwise a <= 2x ESS move would not suffice either: report, split-merge stays deferred. Trapped
 #   reps (D trapped) are reported separately, and so are stage 1's slow and trapped reps
 #   (bench/phase7_diag_lib.jl SLOW, TRAPPED).
-# - Completeness: every expected row must be present (F on all cells, L on the n = 2000 cells, D on
-#   F's reps); if any is missing, the rules are void (reported as VOID).
+# - Completeness, per rule (review fix 2026-12-06): rule 1 and the split-merge rule need D, F and L
+#   on the n = 2000 cells, rule 2 needs D and F on all cells (D on F's reps); a rule whose rows are
+#   missing is VOID. Duplicate rows void every rule.
 using Statistics, Printf, Random
 
 const ARGD = Dict(split(a, "=")[1] => split(a, "=")[2] for a in ARGS)
@@ -100,26 +103,33 @@ num(r, k) = parse(Float64, r[k])
 nums(r, k) = parse.(Float64, split(r[k], ";"))
 stuck(c, a, rep) = num(row(c, a, "pate", rep), "rhat") > 1.1 || num(row(c, a, "patu", rep), "rhat") > 1.1
 
+
+## the burn-in hold of arm F, as recorded in its rows
+fholds = sort(unique([r["hold"] for r in frows if r["arm"] == "F"]))
+fhold = isempty(fholds) ? "?" : join(fholds, "/")
+
 println("# Phase 7 confirmation run: the burn-in hold (F6) and a 2× M arm\n")
 println("Brief: `docs/briefs/phase7_f6_brief.md` (its adopted plan critique supersedes the earlier rules). ",
-        "Arms: D = the current default ($(dsource == "6d" ? "6d's arm-D rows" : "this run's D rows")), F = D + `burnin_hold = 500`, ",
-        "L = D with M = 12000, thin 6 (mixture n = 2000 only). Population-truth coverage (MC se). ",
+        "Arms: D = the current default ($(dsource == "6d" ? "6d's arm-D rows" : "this run's D rows")), F = D + `burnin_hold = $fhold`, ",
+        "L = D with 2× M and 2× thin (mixture n = 2000 only). Population-truth coverage (MC se). ",
         "Stuck: PATE or PATU R-hat > 1.1. Inputs: `$(prefix)*.csv`$(repmode == "full" ? "" : "; **rep 1 only (smoke)**").\n")
 
-## ---------------------------------------------------------------- completeness
-missing_rows = String[]
-for c in CELLS, a in arms(c), e in ESTS, rep in reps(c)
-    has(c, a, e, rep) || push!(missing_rows, "$(cname(c)) arm $a $e rep $rep")
-end
-complete = isempty(missing_rows) && dups == 0
-println("## Completeness\n")
-if complete
-    println("All expected rows are present ($(sum(length(arms(c)) * 3 * length(reps(c)) for c in CELLS)) rows; no duplicates).\n")
-else
-    println("**INCOMPLETE: $(length(missing_rows)) expected rows missing, $dups duplicates. The decision rules are VOID.** ",
-            "First missing: ", join(first(missing_rows, 10), "; "), "\n")
-end
+## ---------------------------------------------------------------- completeness (per rule)
 avail(c, a) = all(e -> all(rep -> has(c, a, e, rep), reps(c)), ESTS)
+println("## Completeness\n")
+nmiss = 0
+for c in CELLS, a in arms(c)
+    k = count(!, [has(c, a, e, rep) for e in ESTS for rep in reps(c)])
+    k > 0 && println("- **$(cname(c)) arm $a: $k of $(3 * length(reps(c))) rows missing.**")
+    global nmiss += k
+end
+dups > 0 && println("- **$dups duplicate rows: every rule is VOID.**")
+## rule 1 and the split-merge rule need D, F and L on the n = 2000 cells; rule 2 needs D and F everywhere
+ok_r1 = dups == 0 && all(c -> all(a -> avail(c, a), ("D", "F", "L")), N2K)
+ok_sm = ok_r1
+ok_r2 = dups == 0 && all(c -> avail(c, "D") && avail(c, "F"), CELLS)
+println(nmiss == 0 && dups == 0 ? "All expected rows are present ($(sum(length(arms(c)) * 3 * length(reps(c)) for c in CELLS)) rows; no duplicates).\n" :
+        "\nRows complete for: rule 1 and the split–merge rule $(ok_r1 ? "yes" : "**no (VOID)**"); rule 2 $(ok_r2 ? "yes" : "**no (VOID)**").\n")
 
 ## ---------------------------------------------------------------- trap statistics
 ## trapped chains of one rep: means/sds per estimand (Dict est => 4 values), seps (4 values)
@@ -136,57 +146,55 @@ function trapped_chains(means, sds, seps)
     end
     return tr
 end
-## per (cell, arm, rep): trapped chain vector, or nothing when not available
-function traps(c, a, rep; d6means::Bool=false)
+## per (cell, arm, rep): trapped chain vector, or nothing when not available. For D (n = 2000 only):
+## sds and shares from L's window; means from L's window (d6 = false) or 6d's chain_means (d6 = true)
+function traps(c, a, rep; d6::Bool=false)
     if a == "D"
-        big2k(c) && avail(c, "L") || return nothing
+        big2k(c) && avail(c, "L") && avail(c, "D") || return nothing
         rl = Dict(e => row(c, "L", e, rep) for e in ESTS)
-        means = d6means ? Dict(e => nums(row(c, "D", e, rep), "chain_means") for e in ESTS) :
-                          Dict(e => nums(rl[e], "win_means") for e in ESTS)
+        means = d6 ? Dict(e => nums(row(c, "D", e, rep), "chain_means") for e in ESTS) :
+                     Dict(e => nums(rl[e], "win_means") for e in ESTS)
         return trapped_chains(means, Dict(e => nums(rl[e], "win_sds") for e in ESTS), nums(rl["pate"], "win_sep"))
     end
     rr = Dict(e => row(c, a, e, rep) for e in ESTS)
     return trapped_chains(Dict(e => nums(rr[e], "chain_means") for e in ESTS), Dict(e => nums(rr[e], "chain_sds") for e in ESTS),
                           nums(rr["pate"], "chain_sep"))
 end
-traprep(c, a, rep) = (t = traps(c, a, rep); t === nothing ? missing : any(t))
+traprep(c, a, rep; d6::Bool=false) = (t = traps(c, a, rep; d6=d6); t === nothing ? missing : any(t))
+const DCLS = ((false, "L-window means"), (true, "6d chain means"))
 
 ## ---------------------------------------------------------------- the L-derived D check
 println("## Check: L's sweeps 1–6000 are D's chain\n")
 function check_section()
-dcheck = false
-if all(c -> avail(c, "D") && avail(c, "L"), N2K)
-    zmax, zq99, nz, nbig = 0.0, Float64[], 0, 0
+    all(c -> avail(c, "D") && avail(c, "L"), N2K) || (println("**Not available (rows missing).**\n"); return false)
+    zmax, zs, nbig = 0.0, Float64[], 0
     sepdiff, rhd = 0.0, Float64[]
     disagree = String[]
     for c in N2K, rep in reps(c)
         for e in ESTS
             rd, rl = row(c, "D", e, rep), row(c, "L", e, rep)
             z = abs.(nums(rl, "win_means") .- nums(rd, "chain_means")) ./ nums(rl, "win_sds")
-            append!(zq99, z); zmax = max(zmax, maximum(z)); nbig += count(>(0.25), z)
+            append!(zs, z); zmax = max(zmax, maximum(z)); nbig += count(>(0.25), z)
             push!(rhd, num(rl, "win_rhat") - num(rd, "rhat"))
         end
         sepdiff = max(sepdiff, maximum(abs.(nums(row(c, "L", "pate", rep), "win_sep") .- nums(row(c, "D", "pate", rep), "chain_sep"))))
-        traps(c, "D", rep) == traps(c, "D", rep; d6means=true) || push!(disagree, "$(cname(c)) rep $rep")
+        traps(c, "D", rep) == traps(c, "D", rep; d6=true) || push!(disagree, "$(cname(c)) rep $rep")
     end
-    dcheck = nbig == 0 && isempty(disagree)
-    @printf("- |L-window chain mean − 6d chain mean| / L-window chain sd over %d chain-estimands: max %.3f, 99th percentile %.3f, %d above 0.25.\n",
-            length(zq99), zmax, quantile(zq99, 0.99), nbig)
-    @printf("- Separated share, |L window − 6d|: max %.4f. R-hat, L window − 6d: median %+.4f, range %+.3f to %+.3f.\n",
+    ok = nbig == 0
+    @printf("- |L-window chain mean − D chain mean| / L-window chain sd over %d chain-estimands: max %.3f, 99th percentile %.3f, %d above 0.25.\n",
+            length(zs), zmax, quantile(zs, 0.99), nbig)
+    @printf("- Separated share, |L window − D|: max %.4f. R-hat, L window − D: median %+.4f, range %+.3f to %+.3f.\n",
             sepdiff, median(rhd), minimum(rhd), maximum(rhd))
-    println("- D's trapped reps with 6d's chain means instead of the L-window means: ",
-            isempty(disagree) ? "the same in every rep." : "**differ in $(length(disagree)): $(join(disagree, "; "))**.")
-    println("\n**Check: $(dcheck ? "pass" : "FAIL — D's trap statistics are not reliable; rule 1 and the split–merge rule are VOID")**\n")
-else
-    println("**Not available (rows missing): rule 1 and the split–merge rule are VOID.**\n")
-end
-return dcheck
+    println("- D's trapped reps with D's own chain means instead of the L-window means (information; the rules below are computed both ways): ",
+            isempty(disagree) ? "the same in every rep." : "differ in $(length(disagree)): $(join(disagree, "; ")).")
+    println("\n**Check (every chain mean within 0.25 sd): $(ok ? "pass" : "FAIL — L's window is not D's chain; rule 1 and the split–merge rule are VOID")**\n")
+    return ok
 end
 dcheck = check_section()
 
 ## ---------------------------------------------------------------- per-arm table
 println("## Per cell, estimand and arm\n")
-println("Paired reps only (gaussian cells: reps 1–50 of D). ESS per 1000 post-burn-in sweeps (4 chains; D and F 4 × 4500 sweeps, L 4 × 9000). ",
+println("Paired reps only (gaussian cells: reps 1–50 of D). D's trapped reps use the L-window means. ESS per 1000 post-burn-in sweeps (4 chains; D and F 4 × 4500 sweeps, L 4 × 9000). ",
         "Time per task is reported but not compared: 6d ran its arms concurrently.\n")
 println("| Cell | Estimand | Arm | Reps | Coverage | Bias | RMSE | Width | Stuck | Trapped reps | Sep. median (q90) | ESS/1000 sweeps median | s/task |")
 println("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
@@ -226,39 +234,49 @@ function harm(c, e, anew, abase; rng=Xoshiro(6))
 end
 mcnemar(xbase, xnew) = (b = count(xbase .& .!xnew); cc = count(.!xbase .& xnew); (b=b, c=cc, p=Float64(binom_upper(b, b + cc))))
 
+## a verdict over D's two trap classifications: the common verdict, or "VOID" when they differ
+combine(v1, v2) = v1 == v2 ? v1 : "VOID (the two D trap classifications disagree: $v1 vs $v2)"
+
 ## ---------------------------------------------------------------- rule 1
 println("\n## Rule 1 (primary): reps with a trapped chain, D vs F, mixture n = 2000 pooled\n")
 println("Power (brief, adopted): D6 saw 8 → 0 estimate-distorting traps, so rule 1 is well powered. The stuck-rate test had ",
         "power of only 0.4–0.8, so it is reported, not ruled on.\n")
-rule1 = false
-if complete && dcheck
+function rule1_eval(d6::Bool, label)
     pr = [(c, rep) for c in N2K for rep in reps(c)]
-    tD = Bool[traprep(c, "D", rep) for (c, rep) in pr]
+    tD = Bool[traprep(c, "D", rep; d6=d6) for (c, rep) in pr]
     tF = Bool[traprep(c, "F", rep) for (c, rep) in pr]
     sD = Bool[stuck(c, "D", rep) for (c, rep) in pr]
     sF = Bool[stuck(c, "F", rep) for (c, rep) in pr]
     mt, ms = mcnemar(tD, tF), mcnemar(sD, sF)
     guard = mean(sF) <= mean(sD)
-    rule1 = mt.p < 0.05 && guard
+    pass = mt.p < 0.05 && guard
+    println("### D's traps from the $label\n")
     println("| Cell | Reps | Trapped D | Trapped F | Stuck D | Stuck F |")
     println("|---|---|---|---|---|---|")
     for c in N2K
-        @printf("| %s | %d | %d | %d | %d | %d |\n", cname(c), length(reps(c)), count(rep -> traprep(c, "D", rep), reps(c)),
+        @printf("| %s | %d | %d | %d | %d | %d |\n", cname(c), length(reps(c)), count(rep -> traprep(c, "D", rep; d6=d6), reps(c)),
                 count(rep -> traprep(c, "F", rep), reps(c)), count(rep -> stuck(c, "D", rep), reps(c)), count(rep -> stuck(c, "F", rep), reps(c)))
     end
     @printf("\n- Trapped reps: D %d, F %d of %d; McNemar b (D only) = %d, c (F only) = %d, one-sided p = %.4f.\n",
             count(tD), count(tF), length(pr), mt.b, mt.c, mt.p)
     @printf("- Guard, pooled stuck rate: D %.3f, F %.3f: %s.\n", mean(sD), mean(sF), guard ? "pass" : "FAIL")
     @printf("- Stuck rate (reported, not ruled on): McNemar b = %d, c = %d, one-sided p = %.4f.\n", ms.b, ms.c, ms.p)
-    println("\n**Rule 1: $(rule1 ? "PASS" : "FAIL")**\n")
-else
-    println("**Rule 1: VOID** ($(complete ? "the L-derived D check failed or is unavailable" : "rows missing")).\n")
+    println("- With these D traps: $(pass ? "PASS" : "FAIL").\n")
+    return pass ? "PASS" : "FAIL"
 end
+rule1 = if !ok_r1
+    "VOID (rows missing)"
+elseif !dcheck
+    "VOID (the L-derived D check failed)"
+else
+    combine((rule1_eval(d6, l) for (d6, l) in DCLS)...)
+end
+println("**Rule 1: $rule1**\n")
 
 ## ---------------------------------------------------------------- rule 2
 println("## Rule 2: 6d's harm rule, F vs D\n")
-rule2 = false
-if complete
+rule2 = "VOID (rows missing)"
+if ok_r2
     println("| Cell | Estimand | Coverage loss | McNemar b / c, p | RMSE ratio (5% lower bound) | Flag |")
     println("|---|---|---|---|---|---|")
     flags = Tuple{Any,String,String}[]
@@ -269,27 +287,36 @@ if complete
                 h.ratio, h.lb, h.flag ? "**" * h.why * "**" : "")
     end
     on2k = any(f -> big2k(f[1]), flags)
-    rule2 = length(flags) <= 1 && !on2k
+    global rule2 = length(flags) <= 1 && !on2k ? "PASS" : "FAIL"
     println("\nHarm flags: $(length(flags))", isempty(flags) ? "" : " (" * join(["$(cname(f[1])) $(uppercase(f[2])) $(f[3])" for f in flags], "; ") * ")",
-            "; on the n = 2000 cells: $on2k.\n\n**Rule 2: $(rule2 ? "PASS" : "FAIL")**\n")
-else
-    println("**Rule 2: VOID** (rows missing).\n")
+            "; on the n = 2000 cells: $on2k.\n")
 end
+println("**Rule 2: $rule2**\n")
 
 ## ---------------------------------------------------------------- arm L
 println("## Arm L (2× M): the split–merge rule\n")
-lrule = nothing
-if complete && dcheck
+function lrule_eval(d6::Bool, label)
     pr = [(c, rep) for c in N2K for rep in reps(c)]
-    S = [(c, rep) for (c, rep) in pr if stuck(c, "D", rep) && !traprep(c, "D", rep)]
-    T = [(c, rep) for (c, rep) in pr if traprep(c, "D", rep)]
+    S = [(c, rep) for (c, rep) in pr if stuck(c, "D", rep) && !traprep(c, "D", rep; d6=d6)]
+    T = [(c, rep) for (c, rep) in pr if traprep(c, "D", rep; d6=d6)]
     nLS = count(((c, rep),) -> stuck(c, "L", rep), S)
-    lrule = !isempty(S) && nLS <= length(S) / 2
+    println("### D's traps from the $label\n")
     @printf("- D's stuck reps without a trapped chain (S): %d. Stuck under L: %d (%.2f; the bar is ≤ 0.50).\n",
             length(S), nLS, isempty(S) ? NaN : nLS / length(S))
-    @printf("- D's trapped reps: %d. Stuck under L: %d; trapped under L: %d. (L cannot clear persistent traps by design.)\n",
+    @printf("- D's trapped reps: %d. Stuck under L: %d; trapped under L: %d. (L cannot clear persistent traps by design.)\n\n",
             length(T), count(((c, rep),) -> stuck(c, "L", rep), T), count(((c, rep),) -> traprep(c, "L", rep), T))
-    @printf("- All n = 2000 reps: stuck D %.3f, L %.3f, F %.3f.\n", mean(stuck(c, "D", rep) for (c, rep) in pr),
+    return isempty(S) ? "VOID (S is empty)" : nLS <= length(S) / 2 ? "halves" : "does not halve"
+end
+lrule = if !ok_sm
+    "VOID (rows missing)"
+elseif !dcheck
+    "VOID (the L-derived D check failed)"
+else
+    combine((lrule_eval(d6, l) for (d6, l) in DCLS)...)
+end
+if ok_sm
+    pr = [(c, rep) for c in N2K for rep in reps(c)]
+    @printf("All n = 2000 reps: stuck D %.3f, L %.3f, F %.3f.\n", mean(stuck(c, "D", rep) for (c, rep) in pr),
             mean(stuck(c, "L", rep) for (c, rep) in pr), mean(stuck(c, "F", rep) for (c, rep) in pr))
     maxrh(c, a, rep) = max(num(row(c, a, "pate", rep), "rhat"), num(row(c, a, "patu", rep), "rhat"))
     println("\nStage 1's classes (`bench/phase7_diag_lib.jl`, from 6d's arm D):\n")
@@ -303,14 +330,14 @@ if complete && dcheck
                 median(maxrh(c, "D", rep) for (c, rep) in rr), median(maxrh(c, "L", rep) for (c, rep) in rr),
                 median(maxrh(c, "F", rep) for (c, rep) in rr))
     end
-    println("\n**Split–merge rule: $(isempty(S) ? "VOID (S is empty)" : lrule ? "run-longer guidance suffices (L halves the stuck rate on S); do not spec split–merge now" :
-            "L cuts the stuck rate on S by less than half: a ≤ 2× ESS move would not suffice either; split–merge stays deferred, list other options")**\n")
-else
-    println("**Split–merge rule: VOID** ($(complete ? "the L-derived D check failed or is unavailable" : "rows missing")).\n")
 end
+lmsg = lrule == "halves" ? "run-longer guidance suffices (L halves the stuck rate on S); do not spec split–merge now" :
+       lrule == "does not halve" ? "L cuts the stuck rate on S by less than half: a ≤ 2× ESS move would not suffice either; split–merge stays deferred, list other options" :
+       lrule
+println("\n**Split–merge rule: $lmsg**\n")
 
 ## ---------------------------------------------------------------- trap counts, all cells
-println("## Trapped reps per cell (secondary)\n")
+println("## Trapped reps per cell (secondary; D from the L-window means)\n")
 println("| Cell | Reps | D | F | L |")
 println("|---|---|---|---|---|")
 for c in CELLS
@@ -320,12 +347,8 @@ end
 
 ## ---------------------------------------------------------------- outcome
 println("\n## Outcome\n")
-if !complete
-    println("- **VOID: rows missing.** No rule is applied.")
-else
-    println("- Rule 1 (trapped reps fall, D → F; guard on the stuck rate): $(dcheck ? (rule1 ? "PASS" : "FAIL") : "VOID").")
-    println("- Rule 2 (harm, F vs D): $(rule2 ? "PASS" : "FAIL").")
-    println("- **Make `burnin_hold = 500` the marginal default (slopes = :common, hierarchical = true): ",
-            dcheck && rule1 && rule2 ? "yes" : "no", "** (the user decides after a critique of the write-up).")
-    println("- Split–merge (arm L): ", lrule === nothing ? "VOID" : lrule ? "run-longer guidance suffices" : "L does not halve the stuck rate on S", ".")
-end
+println("- Rule 1 (trapped reps fall, D → F; guard on the stuck rate): $rule1.")
+println("- Rule 2 (harm, F vs D): $rule2.")
+adopt = rule1 == "PASS" && rule2 == "PASS" ? "yes" : startswith(rule1, "VOID") || startswith(rule2, "VOID") ? "VOID (a rule is void)" : "no"
+println("- **Make `burnin_hold = $fhold` the marginal default (slopes = :common, hierarchical = true): $adopt** (the user decides after a critique of the write-up).")
+println("- Split–merge (arm L): $(lrule == "halves" ? "run-longer guidance suffices" : lrule == "does not halve" ? "L does not halve the stuck rate on S" : lrule).")

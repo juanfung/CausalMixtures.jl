@@ -2,7 +2,7 @@
 
 # Phase 7 confirmation run: the burn-in hold (F6) and a 2× M arm
 
-Brief: `docs/briefs/phase7_f6_brief.md` (its adopted plan critique supersedes the earlier rules). Arms: D = the current default (this run's D rows), F = D + `burnin_hold = 500`, L = D with M = 12000, thin 6 (mixture n = 2000 only). Population-truth coverage (MC se). Stuck: PATE or PATU R-hat > 1.1. Inputs: `bench/phase7_confirm_smoke*.csv`; **rep 1 only (smoke)**.
+Brief: `docs/briefs/phase7_f6_brief.md` (its adopted plan critique supersedes the earlier rules). Arms: D = the current default (this run's D rows), F = D + `burnin_hold = 100`, L = D with 2× M and 2× thin (mixture n = 2000 only). Population-truth coverage (MC se). Stuck: PATE or PATU R-hat > 1.1. Inputs: `bench/phase7_confirm_smoke*.csv`; **rep 1 only (smoke)**.
 
 ## Completeness
 
@@ -10,15 +10,15 @@ All expected rows are present (42 rows; no duplicates).
 
 ## Check: L's sweeps 1–6000 are D's chain
 
-- |L-window chain mean − 6d chain mean| / L-window chain sd over 24 chain-estimands: max 0.098, 99th percentile 0.093, 0 above 0.25.
-- Separated share, |L window − 6d|: max 0.0018. R-hat, L window − 6d: median -0.0113, range -0.038 to +0.016.
-- D's trapped reps with 6d's chain means instead of the L-window means: the same in every rep.
+- |L-window chain mean − D chain mean| / L-window chain sd over 24 chain-estimands: max 0.098, 99th percentile 0.093, 0 above 0.25.
+- Separated share, |L window − D|: max 0.0018. R-hat, L window − D: median -0.0113, range -0.038 to +0.016.
+- D's trapped reps with D's own chain means instead of the L-window means (information; the rules below are computed both ways): the same in every rep.
 
-**Check: pass**
+**Check (every chain mean within 0.25 sd): pass**
 
 ## Per cell, estimand and arm
 
-Paired reps only (gaussian cells: reps 1–50 of D). ESS per 1000 post-burn-in sweeps (4 chains; D and F 4 × 4500 sweeps, L 4 × 9000). Time per task is reported but not compared: 6d ran its arms concurrently.
+Paired reps only (gaussian cells: reps 1–50 of D). D's trapped reps use the L-window means. ESS per 1000 post-burn-in sweeps (4 chains; D and F 4 × 4500 sweeps, L 4 × 9000). Time per task is reported but not compared: 6d ran its arms concurrently.
 
 | Cell | Estimand | Arm | Reps | Coverage | Bias | RMSE | Width | Stuck | Trapped reps | Sep. median (q90) | ESS/1000 sweeps median | s/task |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -69,6 +69,8 @@ Paired reps only (gaussian cells: reps 1–50 of D). ESS per 1000 post-burn-in s
 
 Power (brief, adopted): D6 saw 8 → 0 estimate-distorting traps, so rule 1 is well powered. The stuck-rate test had power of only 0.4–0.8, so it is reported, not ruled on.
 
+### D's traps from the L-window means
+
 | Cell | Reps | Trapped D | Trapped F | Stuck D | Stuck F |
 |---|---|---|---|---|---|
 | mixture 2000 r2=0.95 | 1 | 1 | 0 | 1 | 1 |
@@ -77,6 +79,19 @@ Power (brief, adopted): D6 saw 8 → 0 estimate-distorting traps, so rule 1 is w
 - Trapped reps: D 1, F 0 of 2; McNemar b (D only) = 1, c (F only) = 0, one-sided p = 0.5000.
 - Guard, pooled stuck rate: D 1.000, F 1.000: pass.
 - Stuck rate (reported, not ruled on): McNemar b = 0, c = 0, one-sided p = 1.0000.
+- With these D traps: FAIL.
+
+### D's traps from the 6d chain means
+
+| Cell | Reps | Trapped D | Trapped F | Stuck D | Stuck F |
+|---|---|---|---|---|---|
+| mixture 2000 r2=0.95 | 1 | 1 | 0 | 1 | 1 |
+| mixture 2000 r2=0.5 | 1 | 0 | 0 | 1 | 1 |
+
+- Trapped reps: D 1, F 0 of 2; McNemar b (D only) = 1, c (F only) = 0, one-sided p = 0.5000.
+- Guard, pooled stuck rate: D 1.000, F 1.000: pass.
+- Stuck rate (reported, not ruled on): McNemar b = 0, c = 0, one-sided p = 1.0000.
+- With these D traps: FAIL.
 
 **Rule 1: FAIL**
 
@@ -109,9 +124,17 @@ Harm flags: 6 (mixture 500 r2=0.95 PATE rmse; mixture 500 r2=0.95 PATT rmse; mix
 
 ## Arm L (2× M): the split–merge rule
 
+### D's traps from the L-window means
+
 - D's stuck reps without a trapped chain (S): 1. Stuck under L: 1 (1.00; the bar is ≤ 0.50).
 - D's trapped reps: 1. Stuck under L: 1; trapped under L: 1. (L cannot clear persistent traps by design.)
-- All n = 2000 reps: stuck D 1.000, L 1.000, F 1.000.
+
+### D's traps from the 6d chain means
+
+- D's stuck reps without a trapped chain (S): 1. Stuck under L: 1 (1.00; the bar is ≤ 0.50).
+- D's trapped reps: 1. Stuck under L: 1; trapped under L: 1. (L cannot clear persistent traps by design.)
+
+All n = 2000 reps: stuck D 1.000, L 1.000, F 1.000.
 
 Stage 1's classes (`bench/phase7_diag_lib.jl`, from 6d's arm D):
 
@@ -121,7 +144,7 @@ Stage 1's classes (`bench/phase7_diag_lib.jl`, from 6d's arm D):
 
 **Split–merge rule: L cuts the stuck rate on S by less than half: a ≤ 2× ESS move would not suffice either; split–merge stays deferred, list other options**
 
-## Trapped reps per cell (secondary)
+## Trapped reps per cell (secondary; D from the L-window means)
 
 | Cell | Reps | D | F | L |
 |---|---|---|---|---|
@@ -136,5 +159,5 @@ Stage 1's classes (`bench/phase7_diag_lib.jl`, from 6d's arm D):
 
 - Rule 1 (trapped reps fall, D → F; guard on the stuck rate): FAIL.
 - Rule 2 (harm, F vs D): FAIL.
-- **Make `burnin_hold = 500` the marginal default (slopes = :common, hierarchical = true): no** (the user decides after a critique of the write-up).
+- **Make `burnin_hold = 100` the marginal default (slopes = :common, hierarchical = true): no** (the user decides after a critique of the write-up).
 - Split–merge (arm L): L does not halve the stuck rate on S.
