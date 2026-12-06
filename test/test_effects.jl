@@ -5,11 +5,12 @@ using .TestHelpers
 const CME = CausalMixtures
 
 ## a short run of one sampler on hedonic data
-function short_run(model, sl; n=120, M=40, latent_thin=1, seed=3, ys=1.0)
+function short_run(model, sl; n=120, M=40, latent_thin=1, seed=3, ys=1.0, burnin_hold=:auto)
     data = generate_hedonic_data(n, 7)
     df = copy(data.df); df.Y_obs .*= ys
     raw = CME.RawData(data.formulas.formula_y, data.formulas.formula_d, df)
-    p = CME.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, latent_thin=latent_thin)
+    p = CME.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, latent_thin=latent_thin,
+                        burnin_hold=burnin_hold)
     rng = Xoshiro(seed)
     pr = setup_default_priors(2, 3; J = model == "gaussian" ? 1 : 10, slopes=sl)
     _, input, out = CME.dpm!(CME.dpm_init(raw, pr, p; rng=rng)...; rng=rng)
@@ -99,8 +100,10 @@ end
 end
 
 @testset "effects are on the original y scale" begin
-    i1, o1 = short_run("marginal", :common; M=20)
-    i2, o2 = short_run("marginal", :common; M=20, ys=10.0)
+    ## burnin_hold = 0 pinned (Phase 7 stage 6): the two chains differ in the last bits of the
+    ## standardized data, and the :auto hold's 300-sweep fit lets that grow past rtol = 1e-6
+    i1, o1 = short_run("marginal", :common; M=20, burnin_hold=0)
+    i2, o2 = short_run("marginal", :common; M=20, ys=10.0, burnin_hold=0)
     e1 = CME.effects(o1, i1; rng=Xoshiro(2), weights=:mean)
     e2 = CME.effects(o2, i2; rng=Xoshiro(2), weights=:mean)
     @test i2.data.y.s[1] ≈ 10 * i1.data.y.s[1]

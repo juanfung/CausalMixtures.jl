@@ -1,6 +1,8 @@
 # test/test_burnin_hold.jl -- Phase 7 (F6): the burn-in hold, InputParams(burnin_hold = H).
 # During sweeps 1..H of a marginal chain the shared slopes b and (m, tau2) are held at a
 # one-cluster fit; after H the sweep is marginal_sweep! unchanged (docs/briefs/phase7_f6_brief.md).
+# Stage 6 (docs/briefs/phase7_flip_brief.md): the keyword default is burnin_hold = :auto, which
+# hold_sweeps resolves to 500 for marginal, :common, hierarchical and to 0 otherwise.
 using Test, CausalMixtures, LinearAlgebra, Random, Statistics
 isdefined(Main, :TestHelpers) || include("TestHelpers.jl")
 using .TestHelpers
@@ -79,36 +81,69 @@ function bh_ref_fit(rng, st, input)
 end
 
 @testset "burn-in hold: InputParams field, defaults, validation" begin
-    @test CMB.InputParams().burnin_hold == 0
+    ## Phase 7 stage 6: the keyword default is :auto, for every model
+    @test CMB.InputParams().burnin_hold === :auto
     for model in ("marginal", "gaussian", "dpm", "blocked", "fmn")
-        @test CMB.InputParams(model=model).burnin_hold == 0
+        @test CMB.InputParams(model=model).burnin_hold === :auto
     end
-    @test CMB.InputParams(model="marginal", burnin_hold=500).burnin_hold == 500
-    @test_throws ArgumentError CMB.InputParams(burnin_hold=-1)
+    @test CMB.InputParams(model="marginal", burnin_hold=500).burnin_hold === 500
+    @test CMB.InputParams(model="marginal", burnin_hold=Int32(7)).burnin_hold === 7      # any Integer, stored as Int64
+    @test CMB.InputParams(model="marginal", burnin_hold=UInt8(3)).burnin_hold === 3
+    @test CMB.AUTO_HOLD == 500
     ## the positional forms give 0: pre-4g (14 arguments), 4g-6f (17), and the 3-argument form
     q14 = CMB.InputParams(10, (true, true), false, "marginal", 1, 0, :common, :r2, false, true, false, :hier, 2.0, 2 / 0.153)
     q17 = CMB.InputParams(10, (true, true), false, "marginal", 1, 0, :common, :r2, false, true, false, :hier, 2.0, 2 / 0.153,
                           :all, 1, 1000)
     q18 = CMB.InputParams(10, (true, true), false, "marginal", 1, 0, :common, :r2, false, true, false, :hier, 2.0, 2 / 0.153,
                           :all, 1, 1000, 7)
-    @test q14.burnin_hold == 0 && q17.burnin_hold == 0 && q17.collapsed_move == :all && q18.burnin_hold == 7
-    @test CMB.InputParams(5, (false, false), false).burnin_hold == 0
-    @test_throws ArgumentError CMB.InputParams(10, (true, true), false, "marginal", 1, 0, :common, :r2, false, true, false, :hier,
-                                               2.0, 2 / 0.153, :all, 1, 1000, -3)
+    q18a = CMB.InputParams(10, (true, true), false, "marginal", 1, 0, :common, :r2, false, true, false, :hier, 2.0, 2 / 0.153,
+                           :all, 1, 1000, :auto)
+    @test q14.burnin_hold === 0 && q17.burnin_hold === 0 && q17.collapsed_move == :all && q18.burnin_hold === 7
+    @test q18a.burnin_hold === :auto && CMB.hold_sweeps(q18a) == 500
+    @test CMB.hold_sweeps(q14) == 0 && CMB.hold_sweeps(q17) == 0
+    q3 = CMB.InputParams(5, (false, false), false)
+    @test q3.burnin_hold === 0 && q3.model == "dpm"
+    q3.model = "marginal"                                    # an explicit 0 stays 0 after a mutation
+    @test CMB.hold_sweeps(q3) == 0
 
-    ## ArgumentError at dpm_init unless marginal, slopes = :common and hierarchical = true
+    ## hold_sweeps: :auto gives 500 for marginal, :common, hierarchical, and 0 for everything else
+    for model in ("marginal", "gaussian", "dpm", "blocked", "fmn"), slopes in (:common, :cluster), hier in (true, false)
+        p = CMB.InputParams(model=model, slopes=slopes, hierarchical=hier)
+        @test CMB.hold_sweeps(p) == (model == "marginal" && slopes == :common && hier ? 500 : 0)
+        @test CMB.hold_sweeps(CMB.InputParams(model=model, slopes=slopes, hierarchical=hier, burnin_hold=0)) == 0
+    end
+    @test CMB.hold_sweeps(CMB.InputParams(model="marginal", burnin_hold=12)) == 12
+    @test CMB.hold_sweeps(CMB.InputParams(model="dpm", burnin_hold=12)) == 12          # explicit: as given (dpm_init throws)
+    @test CMB.hold_label(CMB.InputParams(model="marginal")) == "burnin_hold = :auto (500)"
+    @test CMB.hold_label(CMB.InputParams(model="dpm")) == "burnin_hold = :auto (0)"
+    @test CMB.hold_label(CMB.InputParams(model="marginal", burnin_hold=12)) == "burnin_hold = 12"
+
+    ## invalid values: the constructors throw on anything but an integer >= 0 or :auto
+    for v in (-1, 1.5, 500.0, true, :foo, :none, "500", nothing)
+        @test_throws ArgumentError CMB.InputParams(model="marginal", burnin_hold=v)
+    end
+    for v in (-3, :foo, 2.5)
+        @test_throws ArgumentError CMB.InputParams(10, (true, true), false, "marginal", 1, 0, :common, :r2, false, true, false,
+                                                   :hier, 2.0, 2 / 0.153, :all, 1, 1000, v)
+    end
+
+    ## ArgumentError at dpm_init for an explicit H > 0 unless marginal, slopes = :common and hierarchical = true
     for kw in ((slopes=:cluster,), (hierarchical=false,), (slopes=:cluster, hierarchical=false))
         p = bh_params(; burnin_hold=5, kw...)
         pr = setup_default_priors(BH_RAW; J=3, slopes=p.slopes)
         err = try CMB.dpm_init(BH_RAW, pr, p); nothing catch e; e end
-        @test err isa ArgumentError && occursin("burnin_hold", err.msg) && occursin("slopes = :common and hierarchical = true", err.msg)
+        @test err isa ArgumentError && occursin("burnin_hold = 5", err.msg) && occursin("slopes = :common and hierarchical = true", err.msg)
         p.burnin_hold = 0
+        @test bh_quiet(() -> CMB.dpm_init(BH_RAW, pr, p)) isa Tuple
+        p.burnin_hold = :auto                                # :auto out of scope: no error
         @test bh_quiet(() -> CMB.dpm_init(BH_RAW, pr, p)) isa Tuple
     end
     for model in ("gaussian", "dpm", "blocked", "fmn")
-        p = CMB.InputParams(M=5, verbose=false, model=model, burnin_hold=5)
         pr = setup_default_priors(BH_RAW; J = model == "gaussian" ? 1 : 3, slopes=:cluster)
+        p = CMB.InputParams(M=5, verbose=false, model=model, burnin_hold=5)
         @test_throws ArgumentError CMB.dpm_init(BH_RAW, pr, p)
+        p = CMB.InputParams(M=5, verbose=false, model=model)       # the default :auto: no error
+        @test bh_quiet(() -> CMB.dpm_init(BH_RAW, pr, p)) isa Tuple
     end
     ## a hold set after dpm_init on a model without one: dpm! throws before sampling
     p = bh_params(; slopes=:cluster, hierarchical=false)
@@ -118,22 +153,133 @@ end
     @test st.state_sampler.batch_m == 0
 end
 
-@testset "burn-in hold: the default path is bit-identical" begin
-    ## dpm! with the defaults (no burnin_hold keyword), with burnin_hold = 0, and the pre-Phase-7
-    ## sweep step for step give the same chain
-    runs = map((NamedTuple(), (burnin_hold=0,))) do kw
-        st, input, out, rng = bh_init(bh_params(; M=25, kw...))
+@testset "burn-in hold: invalid values set by mutation" begin
+    p = bh_params()
+    p.burnin_hold = Int32(9)                                 # any Integer is stored as Int64
+    @test p.burnin_hold === 9
+    p.burnin_hold = UInt16(4)
+    @test p.burnin_hold === 4
+    @test_throws MethodError (p.burnin_hold = 1.5)          # not an Integer or a Symbol: no conversion
+    @test p.burnin_hold === 4
+    for v in (:foo, -2)
+        p = bh_params(; M=5)
+        p.burnin_hold = v
+        @test_throws ArgumentError CMB.hold_sweeps(p)
+        @test_throws ArgumentError CMB.check_burnin_hold(p)
+        @test_throws ArgumentError CMB.dpm_init(BH_RAW, BH_PR, p)
+        ## set after dpm_init: dpm! throws before sampling, and effects (its warning reads the hold) too
+        st, input, out, rng = bh_init(bh_params(; M=5, burnin_hold=0))
+        st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+        input.params.burnin_hold = v
+        @test_throws ArgumentError CMB.dpm!(st, input, CMB.GibbsOut(0); rng=rng)
+        @test st.state_sampler.batch_m == 5
+        @test_throws ArgumentError CMB.effects(out, input; rng=Xoshiro(1), n_g0=0)
+    end
+end
+
+@testset "burn-in hold: :auto follows a mutation of model, slopes or hierarchical" begin
+    prc = setup_default_priors(BH_RAW; J=3, slopes=:cluster)
+    ## built for marginal (:auto -> 500), then slopes = :cluster or hierarchical = false: no error, no
+    ## hold, bit-identical to burnin_hold = 0 with the same mutation
+    for (kw, pr) in (((slopes=:cluster,), prc), ((hierarchical=false,), BH_PR), ((slopes=:cluster, hierarchical=false), prc))
+        runs = map((:auto, 0)) do h
+            p = bh_params(; M=12, burnin_hold=h)
+            @test CMB.hold_sweeps(p) == (h === :auto ? 500 : 0)
+            for (f, v) in pairs(kw)
+                setproperty!(p, f, v)
+            end
+            @test CMB.hold_sweeps(p) == 0
+            st, input, out, rng = bh_init(p; pr=pr)
+            logs = bh_logs(() -> CMB.dpm!(st, input, out; rng=rng))
+            input.params.M = 5                                # continued: still no hold, no error
+            st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+            (bh_snap(st), bh_outsnap(out), rand(rng), count(m -> occursin("burnin_hold", m), logs))
+        end
+        @test runs[1] == runs[2]
+        @test runs[1][4] == 0
+    end
+    ## the same mutation after dpm_init (the chain built in scope): dpm! runs without a hold
+    st, input, out, rng = bh_init(bh_params(; M=10))
+    input.params.hierarchical = false
+    s2, i2, o2, r2 = bh_init(bh_params(; M=10, burnin_hold=0))
+    i2.params.hierarchical = false
+    st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+    s2, i2, o2 = bh_quiet(() -> CMB.dpm!(s2, i2, o2; rng=r2))
+    @test bh_snap(st) == bh_snap(s2) && bh_outsnap(out) == bh_outsnap(o2) && rand(rng) == rand(r2)
+    ## with an explicit Int the same mutations still throw, at dpm_init and at dpm!
+    for (kw, pr) in (((slopes=:cluster,), prc), ((hierarchical=false,), BH_PR), ((model="gaussian",), nothing))
+        p = bh_params(; burnin_hold=500)
+        for (f, v) in pairs(kw)
+            setproperty!(p, f, v)
+        end
+        @test_throws ArgumentError CMB.check_burnin_hold(p)
+        pr === nothing && continue
+        err = try CMB.dpm_init(BH_RAW, pr, p); nothing catch e; e end
+        @test err isa ArgumentError && occursin("burnin_hold = 500 needs", err.msg)
+    end
+    st, input, out, rng = bh_init(bh_params(; M=10, burnin_hold=500))
+    input.params.slopes = :cluster
+    @test_throws ArgumentError CMB.dpm!(st, input, out; rng=rng)
+    @test st.state_sampler.batch_m == 0
+    ## the README's example: built for dpm, then p.model = "marginal": the hold (resolved on read),
+    ## but not the collapsed move or the learned scale (set by the keyword constructor)
+    p = CMB.InputParams(M=20, scale_data=(true, true), verbose=false, model="dpm")
+    p.model = "marginal"
+    @test CMB.hold_sweeps(p) == 500 && p.collapsed_move == :none && p.sigma_scale == :fixed
+    q = CMB.InputParams(M=20, scale_data=(true, true), verbose=false, model="dpm", burnin_hold=500)
+    q.model = "marginal"
+    runs = map((p, q)) do pp
+        st, input, out, rng = bh_init(pp)
         st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
         (bh_snap(st), bh_outsnap(out), rand(rng))
     end
     @test runs[1] == runs[2]
-    st, input, _, rng = bh_init(bh_params(; M=25))
+    D = DesignA(bh_init(p)[2])
+    @test all(s -> runs[1][2][1][s][1][D.gidx] == runs[1][2][1][1][1][D.gidx], 1:20)    # held throughout
+end
+
+@testset "burn-in hold: :auto is bit-identical to its resolved value" begin
+    ## in scope: :auto == burnin_hold = 500 (a short chain, all of it held; and its continuation)
+    runs = map((:auto, 500)) do h
+        st, input, out, rng = bh_init(bh_params(; M=15, burnin_hold=h))
+        st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+        input.params.M = 6
+        st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+        e = bh_quiet(() -> CMB.effects(out, input; rng=Xoshiro(3), n_g0=0))
+        (bh_snap(st), bh_outsnap(out), rand(rng), e.pate, e.patu)
+    end
+    @test runs[1] == runs[2]
+    D = DesignA(bh_init(bh_params())[2])
+    @test length(runs[1][2][1]) == 21 && all(s -> runs[1][2][1][s][1][D.gidx] == runs[1][2][1][1][1][D.gidx], 1:21)
+    ## and it differs from no hold
+    st, input, out, rng = bh_init(bh_params(; M=15, burnin_hold=0))
+    st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+    @test bh_outsnap(out)[1] != runs[1][2][1][1:15]
+    ## out of scope: :auto == burnin_hold = 0, for marginal :cluster / non-hierarchical and for the other models
+    prc = setup_default_priors(BH_RAW; J=3, slopes=:cluster)
+    for (kw, pr) in (((slopes=:cluster,), prc), ((hierarchical=false,), BH_PR), ((slopes=:cluster, hierarchical=false), prc),
+                     ((model="gaussian",), setup_default_priors(BH_RAW; J=1, slopes=:cluster)), ((model="dpm",), prc), ((model="blocked",), prc))
+        runs = map((:auto, 0)) do h
+            st, input, out, rng = bh_init(bh_params(; M=10, burnin_hold=h, kw...); pr=pr)
+            st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+            (bh_outsnap(out), rand(rng))
+        end
+        @test runs[1] == runs[2]
+    end
+end
+
+@testset "burn-in hold: burnin_hold = 0 is the plain kernel" begin
+    ## dpm! with burnin_hold = 0 and the pre-Phase-7 sweep step for step give the same chain
+    st, input, out, rng = bh_init(bh_params(; M=25, burnin_hold=0))
+    st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+    ref = (bh_snap(st), rand(rng))
+    st, input, _, rng = bh_init(bh_params(; M=25, burnin_hold=0))
     D = DesignA(input)
     for sw in 1:25
         bh_ref_sweep!(rng, st, input, D; sweep=sw)
     end
     st.state_sampler.batch_m = 25
-    @test bh_snap(st) == runs[1][1] && rand(rng) == runs[1][3]
+    @test bh_snap(st) == ref[1] && rand(rng) == ref[2]
     ## marginal_sweep! with labels = true, hold = false passed explicitly is the default sweep
     sa, input, _, ra = bh_init(bh_params())
     sb, _, _, rb = bh_init(bh_params())
@@ -143,14 +289,87 @@ end
         CMB.marginal_sweep!(rb, sb, input, Db; sweep=sw, labels=true, hold=false)
     end
     @test bh_snap(sa) == bh_snap(sb) && rand(ra) == rand(rb)
-    ## burnin_hold = 0 changes nothing for slopes = :cluster / hierarchical = false either
-    prc = setup_default_priors(BH_RAW; J=3, slopes=:cluster)
-    runs = map((NamedTuple(), (burnin_hold=0,))) do kw
-        st, input, out, rng = bh_init(bh_params(; M=10, slopes=:cluster, hierarchical=false, kw...); pr=prc)
+end
+
+@testset "burn-in hold: dpm_dump! and JLD2 under :auto" begin
+    ## dpm_dump! continues a chain inside the :auto hold: the same chain as one dpm! call
+    ref = begin
+        st, input, out, rng = bh_init(bh_params(; M=10))
         st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
-        (bh_snap(st), bh_outsnap(out))
+        (bh_snap(st), bh_outsnap(out), rand(rng))
     end
-    @test runs[1] == runs[2]
+    st, input, out, rng = bh_init(bh_params(; M=5))
+    st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+    mktempdir() do dir
+        res = nothing
+        logs = bh_logs(() -> (res = CMB.dpm_dump!(st, input, out; fname="chain", dir=dir * "/", rng=rng)))
+        st2, in2, out2 = res
+        @test count(m -> occursin("burnin_hold = :auto (500)", m), logs) == 1         # still inside the hold
+        @test st2.state_sampler.batch_m == 10 && out2.sweep0 == 5
+        @test bh_snap(st2) == ref[1] && rand(rng) == ref[3]
+        @test vcat(bh_outsnap(out)[1], bh_outsnap(out2)[1]) == ref[2][1]
+        @test vcat(out.out_hyper, out2.out_hyper) == ref[2][5]
+        ## the saved input round-trips with the :auto field
+        sl, il, ol = CMB.dpm_load("chain", dir * "/")
+        @test il.params.burnin_hold === :auto && CMB.hold_sweeps(il.params) == 500
+        @test il.params.model == "marginal" && il.params.collapsed_adapt == 15
+        @test bh_outsnap(ol) == bh_outsnap(out)
+    end
+    ## JLD2 round-trip of InputParams with :auto and with an Int, and a chain continued from it
+    mktempdir() do dir
+        f = joinpath(dir, "p.jld2")
+        pa, pint = bh_params(; M=4), bh_params(; M=4, burnin_hold=12)
+        JLD2.jldopen(io -> (io["pa"] = pa; io["pint"] = pint), f, "w")
+        la, li = JLD2.jldopen(io -> (io["pa"], io["pint"]), f, "r")
+        @test la isa CMB.InputParams && la.burnin_hold === :auto && CMB.hold_sweeps(la) == 500
+        @test li isa CMB.InputParams && li.burnin_hold === 12
+        @test all(fn -> getfield(la, fn) == getfield(pa, fn), fieldnames(CMB.InputParams))
+        st, input, out, rng = bh_init(bh_params(; M=10))
+        f2 = joinpath(dir, "chain.jld2")
+        JLD2.jldopen(io -> (io["st"] = st; io["input"] = input), f2, "w")
+        sl, il = JLD2.jldopen(io -> (io["st"], io["input"]), f2, "r")
+        r2 = copy(rng)
+        st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+        sl, il, ol = bh_quiet(() -> CMB.dpm!(sl, il, CMB.GibbsOut(0); rng=r2))
+        @test bh_snap(st) == bh_snap(sl) && bh_outsnap(out) == bh_outsnap(ol)
+    end
+end
+
+@testset "burn-in hold: warnings under the :auto default" begin
+    defp(; kw...) = CMB.InputParams(; M=20, scale_data=(true, true), verbose=false, model="marginal", kw...)
+    ## dpm! on a short default chain (M <= 500) warns, with the resolved number
+    st, input, out, rng = bh_init(defp())
+    logs = bh_logs(() -> CMB.dpm!(st, input, out; rng=rng))
+    h = only(filter(m -> occursin("(burnin_hold) held sweeps", m), logs))
+    @test startswith(h, "burnin_hold = :auto (500): the chain has run 20 sweeps, all within its first 500 (burnin_hold) held sweeps")
+    @test occursin("collapsed_adapt", h) && occursin("past sweep 1000", h)     # the default collapsed_adapt = 1000 > 500
+    @test !any(m -> occursin("adaptive sweeps, which are not draws", m), logs)  # one message, naming both
+    ## out of scope the default never mentions the hold
+    prc = setup_default_priors(BH_RAW; J=3, slopes=:cluster)
+    st, input, out, rng = bh_init(defp(slopes=:cluster); pr=prc)
+    @test !any(m -> occursin("burnin_hold", m), bh_logs(() -> CMB.dpm!(st, input, out; rng=rng)))
+
+    ## dpm_init: the hold >= collapsed_adapt warning, with collapsed_adapt <= 500 under :auto
+    whold(p) = filter(m -> occursin(">= collapsed_adapt", m), bh_logs(() -> CMB.dpm_init(BH_RAW, BH_PR, p)))
+    @test startswith(only(whold(defp(collapsed_adapt=500))), "burnin_hold = :auto (500) >= collapsed_adapt = 500: ")
+    @test length(whold(defp(collapsed_adapt=200))) == 1
+    @test isempty(whold(defp(collapsed_adapt=501)))
+    @test isempty(whold(defp()))                                                # the defaults: 1000 > 500
+    @test isempty(whold(defp(collapsed_adapt=200, hierarchical=false)))         # out of scope: :auto is 0
+    @test isempty(whold(defp(collapsed_adapt=200, collapsed_move=:none)))
+    @test startswith(only(whold(defp(collapsed_adapt=200, burnin_hold=300))), "burnin_hold = 300 >= collapsed_adapt = 200: ")
+
+    ## effects under the defaults with collapsed_move = :none and a small burn
+    st, input, out, rng = bh_init(defp(collapsed_move=:none))
+    st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+    m = only(bh_logs(() -> CMB.effects(out, input; rng=Xoshiro(1), burn=5, n_g0=0)))
+    @test startswith(m, "effects: burnin_hold = :auto (500) holds the shared slopes and (m, tau2) at a one-cluster fit during the chain's first 500 sweeps")
+    @test occursin("Use burn >= 500, which needs a longer chain", m) && !occursin("collapsed_move", m)
+    ## with the move on (the default), both reasons, the threshold collapsed_adapt = 1000
+    st, input, out, rng = bh_init(defp())
+    st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+    m = only(bh_logs(() -> CMB.effects(out, input; rng=Xoshiro(1), burn=5, n_g0=0)))
+    @test occursin("collapsed_move = :all", m) && occursin("burnin_hold = :auto (500) holds", m) && occursin("Use burn >= 1000", m)
 end
 
 @testset "burn-in hold: the one-cluster fit" begin
@@ -275,7 +494,8 @@ end
     @test bh_snap(st) == ref1[1] && rand(rng) == ref1[3]
     @test reduce(vcat, [o.out_hyper for o in outs]) == ref1[2][5]
     ## burnin_hold set after the chain started (batch_m > 0): no fit; sweeps <= H hold the current values
-    st, input, out, rng = bh_init(bh_params(; M=4))
+    ## (pinned: the chain's first 4 sweeps run without a hold, which the :auto default would give)
+    st, input, out, rng = bh_init(bh_params(; M=4, burnin_hold=0))
     st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
     D = DesignA(input)
     b0, h0 = st.state_theta[1].beta[D.gidx], vcat(st.state_hyper.m, st.state_hyper.tau2)

@@ -645,7 +645,10 @@ function marginal_sweep!(rng::AbstractRNG, state::GibbsState, input::GibbsInput,
 end
 
 ## --------------------------------------------------------------------------- #
-## The burn-in hold (Phase 7, F6: InputParams(burnin_hold = H); 0 = off, the default for now).
+## The burn-in hold (Phase 7, F6: InputParams(burnin_hold = H); 0 = off). Since Phase 7 stage 6 the
+## keyword default is burnin_hold = :auto, which hold_sweeps (src/gibbsinput.jl) resolves to
+## H = AUTO_HOLD = 500 in the hold's scope (below) and to 0 elsewhere; the positional constructors
+## give 0.
 ## Evidence: Phase 7 stage 1, D6 arm 2 (bench/phase7_diag.md, bench/phase7_diag.jl d6_fit/run_D6).
 ##
 ## During sweeps 1..H of the chain (counted over dpm! calls, batch_m + m, as for the collapsed
@@ -661,13 +664,14 @@ end
 ## the standard pi-invariant kernel, unchanged: the chain is that kernel started from the state at
 ## sweep H, so convergence and the limiting distribution are unaffected.
 ##
-## Only with slopes = :common and hierarchical = true (check_burnin_hold): D6 arm 1, which held
+## Only with slopes = :common and hierarchical = true (check_burnin_hold, for an explicit H > 0;
+## :auto gives 0 out of scope and never throws): D6 arm 1, which held
 ## (m, tau2) alone, failed, and holding b alone was never tested. No StateSampler field: during
 ## the hold b lives in state_theta[*].beta[gidx] and (m, tau2) in state_hyper, which no other step
 ## writes, so the fit is set once before the chain's first sweep (batch_m == 0) and a chain
 ## continued inside the hold keeps the held values. Consequence: if burnin_hold is set after the
 ## chain has started (batch_m > 0), or its first call ran with test = true (no hold, no fit), no fit
-## is ever computed, and the remaining sweeps numbered <= burnin_hold hold b and (m, tau2) at their
+## is ever computed, and the remaining sweeps numbered <= H hold b and (m, tau2) at their
 ## current values. Those sweeps are still burn-in only, and the kernel after them is unchanged.
 ##
 ## The one-cluster fit (as D6 did it): a deepcopy of the state with every unit in one cluster, the
@@ -682,11 +686,13 @@ end
 const BURNIN_FIT_SWEEPS = 300
 const BURNIN_FIT_AVG = 101:300
 
-## burnin_hold > 0 needs model = "marginal", slopes = :common and hierarchical = true
+## an explicit burnin_hold > 0 needs model = "marginal", slopes = :common and hierarchical = true;
+## :auto never throws (0 out of scope). hold_sweeps also validates a value set after construction.
 function check_burnin_hold(p::InputParams)
-    p.burnin_hold > 0 || return nothing
-    (p.model == "marginal" && p.slopes == :common && p.hierarchical) ||
-        throw(ArgumentError("burnin_hold = $(p.burnin_hold) needs model = \"marginal\", slopes = :common and hierarchical = true " *
+    H = hold_sweeps(p)
+    H > 0 || return nothing
+    hold_scope(p) ||
+        throw(ArgumentError("burnin_hold = $H needs model = \"marginal\", slopes = :common and hierarchical = true " *
                             "(got model = \"$(p.model)\", slopes = :$(p.slopes), hierarchical = $(p.hierarchical)); pass burnin_hold = 0"))
     return nothing
 end
@@ -745,8 +751,8 @@ function dpm_marginal!(state::GibbsState, input::GibbsInput, out::GibbsOut; test
     ## test mode. The fit is computed once, before the chain's first sweep (batch_m == 0), and
     ## takes one draw from rng; a chain continued inside the hold keeps the held values, which
     ## live in the state (b in state_theta, (m, tau2) in state_hyper) and no other step writes.
-    H = test ? 0 : input.params.burnin_hold
     check_burnin_hold(input.params)
+    H = test ? 0 : hold_sweeps(input.params)
     if H > 0 && M > 0 && state.state_sampler.batch_m == 0
         set_burnin_fit!(state, input, D, burnin_fit(rng, state, input))
     end

@@ -211,6 +211,9 @@ end
     append!(types, [typeof(raw), typeof(input.data.y), M.ScaleData{Matrix{Float64}}])
     @test length(types) > 20
     for T in types, (f, ft) in zip(fieldnames(T), fieldtypes(T))
+        ## the one exception: InputParams.burnin_hold is an Int or :auto (Phase 7 stage 6), a small
+        ## Union read only through hold_sweeps
+        T === M.InputParams && f === :burnin_hold && ft == Union{Int64,Symbol} && continue
         @test isconcretetype(ft) || (T, f, ft)
     end
     @test input.data.y isa M.ScaleData{Vector{Float64}}

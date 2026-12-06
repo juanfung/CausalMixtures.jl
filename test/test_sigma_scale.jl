@@ -82,9 +82,10 @@ end
         raw = CMS.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
         for model in ("marginal", "gaussian")
             ## the move off: this checks the r wiring on 20 sweeps with effects(burn = 0), which with the
-            ## marginal default (collapsed_move = :all, Phase 6e) would be adaptive sweeps
+            ## marginal default (collapsed_move = :all, Phase 6e) would be adaptive sweeps, and with the
+            ## :auto burn-in hold (Phase 7 stage 6) held sweeps
             p = CMS.InputParams(M=20, scale_data=(true, true), verbose=false, model=model, sigma_scale=:hier,
-                                collapsed_move=:none)
+                                collapsed_move=:none, burnin_hold=0)
             rng = Xoshiro(2)
             init = CMS.dpm_init(raw, setup_default_priors(raw; J = model == "gaussian" ? 1 : 10), p; rng=rng)
             @test init[1].state_hyper.r == [0.153, 0.153]

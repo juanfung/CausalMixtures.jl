@@ -146,8 +146,10 @@ fresh draws from G0 (`n_g0 = 0` drops it); the stick weights for `blocked`; pi =
 move on (`collapsed_move`, the marginal and gaussian default since Phases 6e and 6f), `burn` must
 drop its adaptive sweeps 1..`collapsed_adapt` (with thin, `burn * thin >= collapsed_adapt` for an
 output saved from sweep 1); `effects` warns when a kept draw comes from one of them. The same
-holds for the held sweeps 1..`burnin_hold` of the burn-in hold (Phase 7, off by default). For the predictive
-distribution of one new unit's gain, which depends on sigma23, see `rand_ppd` and `dpm_ate`.
+holds for the held sweeps 1..H of the burn-in hold (Phase 7; `burnin_hold = :auto`, the default,
+gives H = 500 for `marginal` with `slopes = :common` and `hierarchical = true`, 0 otherwise; see
+`hold_sweeps`). For the predictive distribution of one new unit's gain, which depends on sigma23,
+see `rand_ppd` and `dpm_ate`.
 """
 function effects(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.default_rng(), n_g0::Integer=20,
                  burn::Integer=0, weights::Symbol=:dirichlet)
@@ -194,12 +196,12 @@ end
 ## Phase 6e: warn when the collapsed move is on and a kept draw comes from one of its adaptive
 ## sweeps 1..collapsed_adapt (not pi-invariant). Saved draw s is sweep out.sweep0 + s * out.thin,
 ## so the first kept draw, burn + 1, is adaptive when out.sweep0 + (burn + 1) * thin <= collapsed_adapt.
-## Phase 7: the same for the burn-in hold's sweeps 1..burnin_hold. The threshold is the larger of
-## collapsed_adapt (move on) and burnin_hold (hold on); the message names the one(s) the first
+## Phase 7: the same for the burn-in hold's sweeps 1..H (H = hold_sweeps(p)). The threshold is the
+## larger of collapsed_adapt (move on) and H (hold on); the message names the one(s) the first
 ## kept draw falls in. (An output run with dpm!(...; test = true) had no hold, but may still warn.)
 function warn_burn_adapt(out::GibbsOut, p::InputParams, burn::Integer)
     a = p.collapsed_move == :none ? 0 : p.collapsed_adapt
-    h = p.burnin_hold
+    h = hold_sweeps(p)
     thr = max(a, h)
     (thr == 0 || burn >= length(out.out_dp)) && return nothing
     t, s0 = out.thin, out.sweep0
@@ -208,7 +210,7 @@ function warn_burn_adapt(out::GibbsOut, p::InputParams, burn::Integer)
         need = fld(thr - s0, t)
         why = String[]
         first <= a && push!(why, "collapsed_move = :$(p.collapsed_move) adapts its proposal during the chain's first $a sweeps")
-        first <= h && push!(why, "burnin_hold = $h holds the shared slopes and (m, tau2) at a one-cluster fit during the chain's first $h sweeps")
+        first <= h && push!(why, "$(hold_label(p)) holds the shared slopes and (m, tau2) at a one-cluster fit during the chain's first $h sweeps")
         @warn "effects: $(join(why, ", and ")), which are not draws from the posterior, but burn = $burn keeps saved draws from sweep $first on (thin = $t$(s0 > 0 ? ", this output starting after sweep $s0" : "")). Use burn >= $need$(need >= length(out.out_dp) ? ", which needs a longer chain: continue it with dpm!" : "")."
     end
     return nothing

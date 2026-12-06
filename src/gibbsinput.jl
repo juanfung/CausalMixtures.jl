@@ -79,19 +79,28 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## e.g. effects(...; burn) with burn * thin >= collapsed_adapt for a chain saved from sweep 1 (dpm!
 ## and effects warn otherwise). Like `sigma_scale`, the model-dependent default is set by the keyword
 ## constructor: setting p.model after construction does not recompute it.
-## `burnin_hold` (Phase 7, F6; 0 = off, the default for every model for now): during the chain's
-## first `burnin_hold` sweeps (counted over dpm! calls) the marginal sampler holds the shared slopes
-## b and the hierarchical intercept hyperparameters (m, tau2) at a one-cluster fit computed before
-## sweep 1 (src/dpm_marginal.jl, "the burn-in hold"). Only for model = "marginal" with slopes =
-## :common and hierarchical = true (dpm_init and dpm! throw an ArgumentError otherwise). The held
-## sweeps are burn-in only, not draws from the posterior: discard them (dpm! and effects warn, as
-## for the collapsed move's adaptive sweeps). After them the sampler is the standard kernel.
-## dpm!(...; test = true) runs without the hold. The positional constructors give 0.
+## `burnin_hold` (Phase 7, F6): during the chain's first H sweeps (counted over dpm! calls) the
+## marginal sampler holds the shared slopes b and the hierarchical intercept hyperparameters (m,
+## tau2) at a one-cluster fit computed before sweep 1 (src/dpm_marginal.jl, "the burn-in hold").
+## The value is an integer H >= 0 (0 = off) or `:auto`, the keyword constructor's default since
+## Phase 7 stage 6; the positional constructors give 0, the old behaviour (as for collapsed_move).
+## `hold_sweeps(p)` resolves it and is its only reader: an integer is H itself; `:auto` is
+## AUTO_HOLD = 500 for model = "marginal" with slopes = :common and hierarchical = true, and 0
+## otherwise. It is resolved whenever it is read (dpm_init, every dpm! call, effects and the
+## warnings), so, unlike sigma_scale and collapsed_move, `:auto` follows a later change of
+## p.model, p.slopes or p.hierarchical (e.g. InputParams(model = "dpm") then p.model = "marginal"
+## gets the hold but not the collapsed move), and such a change never makes `:auto` throw. An
+## explicit H > 0 is only for model = "marginal" with slopes = :common and hierarchical = true
+## (dpm_init and dpm! throw an ArgumentError otherwise). The held sweeps are burn-in only, not
+## draws from the posterior: discard them (dpm! and effects warn, as for the collapsed move's
+## adaptive sweeps). After them the sampler is the standard kernel. dpm!(...; test = true) runs
+## without the hold.
 ## The fit is computed only before the chain's first sweep (batch_m == 0, on a call with M > 0 and
 ## test = false). If burnin_hold is set after the chain has started, or the chain's first call was
-## dpm!(...; test = true), no fit is computed: the sweeps numbered <= burnin_hold that remain hold b
-## and (m, tau2) at their current values instead. (Still burn-in only; still valid after the hold.)
-## Saved inputs from before Phase 7 lack this field and do not load (README, upgrade note).
+## dpm!(...; test = true), no fit is computed: the sweeps numbered <= H that remain hold b and
+## (m, tau2) at their current values instead. (Still burn-in only; still valid after the hold.)
+## Saved inputs from before Phase 7 lack this field and do not load (README, upgrade note); those
+## saved by Phase 7 before stage 6 (an Int64 field) load with their integer value.
 mutable struct InputParams
     M::Int64
     scale_data::Tuple{Bool,Bool}
@@ -110,7 +119,7 @@ mutable struct InputParams
     collapsed_move::Symbol
     collapsed_steps::Int64
     collapsed_adapt::Int64
-    burnin_hold::Int64
+    burnin_hold::Union{Int64,Symbol}
     function InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
                          sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt, burnin_hold)
         thin >= 1 || throw(ArgumentError("thin must be >= 1, got $thin"))
@@ -123,10 +132,53 @@ mutable struct InputParams
             throw(ArgumentError("collapsed_move must be :none, :outcome or :all, got $collapsed_move"))
         collapsed_steps >= 1 || throw(ArgumentError("collapsed_steps must be >= 1, got $collapsed_steps"))
         collapsed_adapt >= 0 || throw(ArgumentError("collapsed_adapt must be >= 0, got $collapsed_adapt"))
-        burnin_hold >= 0 || throw(ArgumentError("burnin_hold must be >= 0, got $burnin_hold"))
         return new(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
-                   sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt, burnin_hold)
+                   sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt, burnin_hold_value(burnin_hold))
     end
+end
+
+## the constructor's check of burnin_hold: :auto, or an integer >= 0 (stored as Int64)
+function burnin_hold_value(h)
+    h === :auto && return :auto
+    (h isa Integer && !(h isa Bool)) ||
+        throw(ArgumentError("burnin_hold must be an integer >= 0 or :auto, got $(repr(h))"))
+    h >= 0 || throw(ArgumentError("burnin_hold must be >= 0 or :auto, got $h"))
+    return Int64(h)
+end
+
+## Phase 7 stage 6: the number of held sweeps that burnin_hold = :auto gives in scope
+const AUTO_HOLD = 500
+
+## the scope of the burn-in hold: model = "marginal", slopes = :common, hierarchical = true
+hold_scope(p::InputParams) = p.model == "marginal" && p.slopes == :common && p.hierarchical
+
+"""
+    hold_sweeps(p::InputParams) -> Int
+
+The burn-in hold's length H resolved from `p.burnin_hold`, which only this function reads: an
+integer is returned as it is; `:auto` gives `AUTO_HOLD` (500) for `model = "marginal"` with
+`slopes = :common` and `hierarchical = true`, and 0 otherwise. It is evaluated on every read, so a
+later change of `p.model`, `p.slopes` or `p.hierarchical` is followed. Throws an `ArgumentError`
+on any other Symbol or a negative integer (a value set after construction).
+"""
+function hold_sweeps(p::InputParams)::Int
+    h = p.burnin_hold
+    if h isa Symbol
+        h === :auto || throw(ArgumentError("burnin_hold must be an integer >= 0 or :auto, got :$h"))
+        return hold_scope(p) ? AUTO_HOLD : 0
+    end
+    h >= 0 || throw(ArgumentError("burnin_hold must be >= 0 or :auto, got $h"))
+    return h
+end
+
+## the hold as the messages print it: "burnin_hold = 10", or "burnin_hold = :auto (500)"
+hold_label(p::InputParams) = p.burnin_hold === :auto ? "burnin_hold = :auto ($(hold_sweeps(p)))" : "burnin_hold = $(hold_sweeps(p))"
+
+## p.burnin_hold = h with any integer type stores it as Int64, as the Int64 field did before stage
+## 6 (the Union field would not convert it). The value is validated where it is read (hold_sweeps).
+function Base.setproperty!(p::InputParams, f::Symbol, v)
+    f === :burnin_hold && v isa Integer && !(v isa Bool) && (v = Int64(v))
+    return setfield!(p, f, convert(fieldtype(InputParams, f), v))
 end
 
 ## the positional form of Phases 4g-6f (before Phase 7): no burn-in hold
@@ -146,11 +198,11 @@ InputParams(; M=100, scale_data=(false,false), verbose=true, model="dpm", thin=1
             label_step=:r2, sigma23_step=false, hierarchical=true, ridge_block=false,
             sigma_scale=(model in ("marginal", "gaussian") ? :hier : :fixed), r_shape=2.0, r_rate=2 / 0.153,
             collapsed_move=(model in ("marginal", "gaussian") ? :all : :none), collapsed_steps=1, collapsed_adapt=1000,
-            burnin_hold=0) =
+            burnin_hold=:auto) =
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
                 sigma_scale, Float64(r_shape), Float64(r_rate), collapsed_move, collapsed_steps, collapsed_adapt, burnin_hold)
-## set default model to dpm
-InputParams(m, s, v) = InputParams(M=m, scale_data=s, verbose=v, model="dpm")
+## set default model to dpm; no burn-in hold, as for the other positional forms
+InputParams(m, s, v) = InputParams(M=m, scale_data=s, verbose=v, model="dpm", burnin_hold=0)
 
 ## --------------------------------------------------------------------------- #
 ## Priors

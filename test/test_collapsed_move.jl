@@ -378,8 +378,10 @@ n_eff_warn(logs) = count(m -> occursin("effects: collapsed_move", m), logs)
     data = generate_hedonic_data(150, 4)
     raw = CMC.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
     pr = setup_default_priors(raw; J=3)
-    ## defaults (collapsed_move = :all) with a short adaptation
-    p = CMC.InputParams(M=30, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20)
+    ## defaults (collapsed_move = :all) with a short adaptation. burnin_hold = 0 is pinned in this
+    ## testset (Phase 7 stage 6): it checks the move's own warnings at collapsed_adapt = 20, which the
+    ## :auto default's 500-sweep hold would supersede (test/test_burnin_hold.jl checks those)
+    p = CMC.InputParams(M=30, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20, burnin_hold=0)
     @test p.collapsed_move == :all
     rng = Xoshiro(8)
     st, input, out = CMC.dpm_init(raw, pr, p; rng=rng)
@@ -404,7 +406,7 @@ n_eff_warn(logs) = count(m -> occursin("effects: collapsed_move", m), logs)
     @test n_eff_warn(adapt_logs(() -> CMC.effects(out2, input; rng=Xoshiro(1), burn=0, n_g0=0))) == 0
 
     ## (a) dpm!: warns while the chain has run <= collapsed_adapt sweeps, also with verbose = false
-    p = CMC.InputParams(M=10, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20)
+    p = CMC.InputParams(M=10, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20, burnin_hold=0)
     rng = Xoshiro(9)
     st, input, out = CMC.dpm_init(raw, pr, p; rng=rng)
     logs = adapt_logs(() -> CMC.dpm!(st, input, out; rng=rng))     # sweeps 1-10
@@ -423,7 +425,7 @@ n_eff_warn(logs) = count(m -> occursin("effects: collapsed_move", m), logs)
     @test st.state_sampler.batch_m == 10 && isnan(collapsed_acceptance(st).rate_adapt) && collapsed_acceptance(st).prop == 0
 
     ## (b) with thin: draw s is sweep 3s, adaptive up to s = 6 (sweep 18 <= 20 < 21)
-    p = CMC.InputParams(M=30, thin=3, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20)
+    p = CMC.InputParams(M=30, thin=3, scale_data=(true, true), verbose=false, model="marginal", collapsed_adapt=20, burnin_hold=0)
     rng = Xoshiro(10)
     st, input, out = CMC.dpm!(CMC.dpm_init(raw, pr, p; rng=rng)...; rng=rng)
     @test n_eff_warn(adapt_logs(() -> CMC.effects(out, input; rng=Xoshiro(1), burn=5, n_g0=0))) == 1
@@ -431,7 +433,8 @@ n_eff_warn(logs) = count(m -> occursin("effects: collapsed_move", m), logs)
 
     ## no warnings with the move off (collapsed_move = :none, explicit for both since Phase 6f)
     for (model, J) in (("gaussian", 1), ("marginal", 3))
-        p = CMC.InputParams(; M=10, scale_data=(true, true), verbose=false, model=model, collapsed_adapt=20, collapsed_move=:none)
+        p = CMC.InputParams(; M=10, scale_data=(true, true), verbose=false, model=model, collapsed_adapt=20, collapsed_move=:none,
+                            burnin_hold=0)
         @test p.collapsed_move == :none
         rng = Xoshiro(11)
         st, input, out = CMC.dpm_init(raw, setup_default_priors(raw; J=J), p; rng=rng)
