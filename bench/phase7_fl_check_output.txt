@@ -1,0 +1,22 @@
+phase7_fl_check: Mbase = 1200, ndraws = 400, n = 2000, chain 1, hold = 500, (cell, rep) = [(5, 52), (6, 2)]
+cell 5 rep 52 (seed 201154047): F M = 1200 thin 3 hold 500, 400 draws; G M = 2400 thin 6 hold 500, 400 draws
+  out_theta: G[k] == F[2k] bit for bit, k = 1..200
+  out_dp: G[k] == F[2k] bit for bit, k = 1..200
+  out_hyper: G[k] == F[2k] bit for bit, k = 1..200
+  out_sep: G[k] == F[2k] bit for bit, k = 1..200
+  out_r: G[k] == F[2k] bit for bit, k = 1..200
+  hold active: (m, tau2) the same over F's draws 1..166 (sweeps <= 500), different at draw 400
+  negative control: F's first out_theta differs from D's (burnin_hold = 0)
+  window statistics: G's equal F's at the same sweeps (PATE mean 0.506765, sep 0.0003)
+  (36 s)
+cell 6 rep 2 (seed 155143609): F M = 1200 thin 3 hold 500, 400 draws; G M = 2400 thin 6 hold 500, 400 draws
+  out_theta: G[k] == F[2k] bit for bit, k = 1..200
+  out_dp: G[k] == F[2k] bit for bit, k = 1..200
+  out_hyper: G[k] == F[2k] bit for bit, k = 1..200
+  out_sep: G[k] == F[2k] bit for bit, k = 1..200
+  out_r: G[k] == F[2k] bit for bit, k = 1..200
+  hold active: (m, tau2) the same over F's draws 1..166 (sweeps <= 500), different at draw 400
+  negative control: F's first out_theta differs from D's (burnin_hold = 0)
+  window statistics: G's equal F's at the same sweeps (PATE mean 0.417298, sep 0.0005)
+  (22 s)
+phase7_fl_check: PASS
