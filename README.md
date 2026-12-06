@@ -144,6 +144,12 @@ separated-units share.
     is set after it started, or whose first call used `test=true`, gets no fit: its remaining held
     sweeps hold the current values, which may be a trapped state (valid, but useless).
     `dpm!(...; test=true)` runs without the hold. See `src/dpm_marginal.jl`.
+  - **Cost:** about 1–2% of a 6000-sweep chain (`bench/phase7_timing_summary.md`).
+  - **Run length at n ≈ 2000:** the hold removes trapped chains but not the slow partition mixing.
+    Run about 2× the sweeps (e.g. M = 12000, thin 6, burn the first 25%) and check R-hat. In Phase
+    7 that left 4 of the 28 reps the hold alone left at R-hat > 1.1 still above it
+    (`bench/phase7_fl_summary.md`). Evidenced for the mixture n = 2000 simulation cells with 4
+    chains only.
 - The model-dependent defaults (`collapsed_move`, `sigma_scale`) are set by the keyword
   constructor; changing `params.model` afterwards does not recompute them. **`burnin_hold = :auto`
   is the exception**: it is resolved each time it is read, so it follows a later change of
