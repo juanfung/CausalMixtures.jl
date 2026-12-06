@@ -139,6 +139,18 @@ function window_effects(out::CM.GibbsOut, input, Mbase::Integer, wrng)
     return e, mean(out.out_sep[s1:S])
 end
 
+## append a task's rows in one write; if the file does not end with a newline (a last line truncated
+## by a killed process), start on a new line, so the partial line stays alone and is skipped by the
+## readers (wrong column count) and by the resume scan
+function append_rows(file::AbstractString, rows::Vector{String})
+    lead = ""
+    if isfile(file) && filesize(file) > 0
+        lb = open(io -> (seekend(io); skip(io, -1); read(io, UInt8)), file)
+        lb == UInt8('\n') || (lead = "\n")
+    end
+    open(io -> print(io, lead * join(rows, "\n") * "\n"), file, "a")
+end
+
 f6(x) = @sprintf("%.6f", x)
 f4(x) = @sprintf("%.4f", x)
 jn(v, f) = join([f(x) for x in v], ";")
@@ -210,7 +222,7 @@ function run_task(ci, rep, arm; Mbase::Integer=M, ndraws::Integer=NDRAWS, chains
                              hold, p.M, p.thin, csd, wm, wsd, wsp, wrh], ","))
     end
     length(split(rows[1], ",")) == NCOL || error("row has $(length(split(rows[1], ","))) columns, header $NCOL")
-    write && open(io -> print(io, join(rows, "\n") * "\n"), outfile, "a")   # one write per task
+    write && append_rows(outfile, rows)   # one write per task
     @printf("done %s rep %d arm %s (%.0f s): PATE R-hat %.3f, PATU R-hat %.3f\n", ck, rep, arm, t, e.pate.rhat, e.patu.rhat)
     flush(stdout)
     return rows
