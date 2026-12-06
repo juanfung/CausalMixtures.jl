@@ -89,7 +89,7 @@ with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
   - **`blocked`** is a cross-check for effects only. It is unreliable for $k$.
   - **`dpm`** is the original sampler, superseded; its biased new-cluster step remains.
   - **`fmn`** is legacy.
-- **Validation status:** Geweke passes in both slope modes, for `gaussian` and for `blocked`, with the rotated harness and a battery of planted bugs that fail. The full suite passes except `test_auto_scale.jl:53` (gaussian `:auto` hedonic PATU interval, failing before Phase 6e too); counts in `bench/phase6e.md`.
+- **Validation status:** Geweke passes in both slope modes, for `gaussian` and for `blocked`, with the rotated harness and a battery of planted bugs that fail. The full suite passes (3136 at Phase 7 stage 6; `test_auto_scale.jl` fixed in d9ebcbe).
 - **Performance:** about 1 s per 1000 iterations at n = 500 (`:common`), against 0.4 s for `blocked`.
 
 ---

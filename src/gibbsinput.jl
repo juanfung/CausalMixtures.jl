@@ -84,7 +84,7 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## tau2) at a one-cluster fit computed before sweep 1 (src/dpm_marginal.jl, "the burn-in hold").
 ## The value is an integer H >= 0 (0 = off) or `:auto`, the keyword constructor's default since
 ## Phase 7 stage 6; the positional constructors give 0, the old behaviour (as for collapsed_move).
-## `hold_sweeps(p)` resolves it and is its only reader: an integer is H itself; `:auto` is
+## `hold_sweeps(p)` resolves it and is the only reader of its value (`hold_label` only prints it): an integer is H itself; `:auto` is
 ## AUTO_HOLD = 500 for model = "marginal" with slopes = :common and hierarchical = true, and 0
 ## otherwise. It is resolved whenever it is read (dpm_init, every dpm! call, effects and the
 ## warnings), so, unlike sigma_scale and collapsed_move, `:auto` follows a later change of
@@ -155,8 +155,8 @@ hold_scope(p::InputParams) = p.model == "marginal" && p.slopes == :common && p.h
 """
     hold_sweeps(p::InputParams) -> Int
 
-The burn-in hold's length H resolved from `p.burnin_hold`, which only this function reads: an
-integer is returned as it is; `:auto` gives `AUTO_HOLD` (500) for `model = "marginal"` with
+The burn-in hold's length H resolved from `p.burnin_hold`; the only reader of its value: an
+integer is returned as it is (`hold_label` also reads the field, for display only); `:auto` gives `AUTO_HOLD` (500) for `model = "marginal"` with
 `slopes = :common` and `hierarchical = true`, and 0 otherwise. It is evaluated on every read, so a
 later change of `p.model`, `p.slopes` or `p.hierarchical` is followed. Throws an `ArgumentError`
 on any other Symbol or a negative integer (a value set after construction).

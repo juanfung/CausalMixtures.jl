@@ -133,7 +133,7 @@ separated-units share.
   one-cluster fit computed before sweep 1. `:auto` gives H = 500 for `model="marginal"`,
   `slopes=:common`, `hierarchical=true`, and 0 (no hold) for everything else; an integer H ≥ 0
   sets it explicitly (0 = off). An explicit H > 0 is only for that scope (`ArgumentError`
-  otherwise). The positional `InputParams(...)` constructors give 0. `hold_sweeps(params)` returns
+  otherwise). The positional `InputParams(...)` constructors give 0. `CausalMixtures.hold_sweeps(params)` returns
   the resolved H. Evidence: `bench/phase7_confirm.md` (at mixture n = 2000 it removes almost all
   trapped chains: reps with a trapped chain 14 → 0 of 100).
   - **The held sweeps are burn-in only**: discard them like the adaptive sweeps (`dpm!` and
@@ -168,7 +168,7 @@ separated-units share.
   the default then. The scripts whose settings are fully pinned (`bench/coverage.jl`, via `move=none`,
   `bench/phase6a_prime_ar.jl`, `bench/phase6c.jl`) pin `collapsed_move=:none`; the older phase-4/5
   scripts do not, and no longer reproduce their records. Every bench script recorded before Phase 7
-  stage 6 pins `burnin_hold=0` (no hold, as recorded); `bench/phase7_confirm.jl` sets it per arm.
+  stage 6 that builds marginal params pins `burnin_hold=0` (no hold, as recorded); `bench/phase7_confirm.jl` sets it per arm.
 
 ## Testing
 
