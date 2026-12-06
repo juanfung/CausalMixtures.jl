@@ -15,20 +15,34 @@
 #      per-chain mean and sd of PATE / PATT / PATU, per-chain mean separated share, and the R-hat
 #      over that window. Those effects use their own RNG, Xoshiro(seed + 1000ch + 500), after the
 #      chain's own effects, so they do not change anything else in the row.
+#   G  (Phase 7 stage 6, check B2: docs/briefs/phase7_flip_brief.md, its adopted plan critique
+#      superseding) F with M = 12000, thin = 6: burnin_hold = HOLD and 2x M, run only in phase=fl
+#      on the reps of a rep list (bench/phase7_fl_reps.jl: the n = 2000 reps F leaves stuck). G's
+#      sweeps 1-6000 are F's chain exactly (dpm_init does not depend on M, the fit's draw comes
+#      before sweep 1 in both, saving draws takes no random numbers, the hold and the adaptation are
+#      keyed on the sweep number), so G records F's window statistics exactly as L records D's
+#      (win_means, win_sds, win_sep, win_rhat over sweeps M/4 + 1 .. M). bench/phase7_fl_check.jl
+#      checks the equality bit for bit at a small M before the launch.
 #
 # Cells (diagnostic = true, iv = 1.0), seeds exactly bench/phase6d.jl's (so all arms are paired by
 # rep and chain seed): cellkey = "sc|n|r2|iv|hier|diagnostic"; seed = Int(hash((cellkey, rep,
 # 20261126)) % typemax(Int32)); data from Xoshiro(seed); per chain one crng = Xoshiro(seed + 1000ch)
 # used by dpm_init, dpm! and effects, in that order.
 #
-#   OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/phase7_confirm.jl phase=check|main|smoke shard=i/K
+#   OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/phase7_confirm.jl phase=check|main|smoke|fl shard=i/K
 #   keys: phase=main  out=bench/phase7_confirm.csv (check: bench/phase7_confirm_check.csv; smoke:
-#         bench/phase7_confirm_smoke.csv)  shard=1/1  M=6000 draws=2000 chains=4 n_g0=5 hold=500
-#         cells=all (or a comma list of indices 1-6)
+#         bench/phase7_confirm_smoke.csv; fl: bench/phase7_fl.csv)  shard=1/1  M=6000 draws=2000
+#         chains=4 n_g0=5 hold=500  cells=all (or a comma list of indices 1-6)
+#         reps=bench/phase7_fl_reps.csv (phase=fl only: the rep list, header `cell,rep`, cell an
+#         index into CELLS below)
 #   phase=smoke: rep 1 of every cell, arms D and F, and L on the n = 2000 cells (use a small M).
+#   phase=fl: arm G on every (cell, rep) of the rep list (cells restricted by cells=).
 # Output: <out>.shard<i>.csv, one row per (cell, rep, arm, estimand): bench/phase6d.jl's columns
 # (so a D row can be compared with 6d's), then hold, M_run, thin_run, chain_sds (posterior sd per
-# chain, ";"-joined), and for L: win_means, win_sds, win_sep, win_rhat (the D window; "NA" otherwise).
+# chain, ";"-joined), and for L and G: win_means, win_sds, win_sep, win_rhat (the window of D or F;
+# "NA" otherwise).
+# Library use (bench/phase7_fl_check.jl): with `const PHASE7_CONFIRM_LIB = true` defined in Main
+# before include, only the definitions run: no task list, no output file, no compile run, no tasks.
 # Resumable: (cellkey, rep, arm) triples already in <out>.csv or <out>.shard<i>.csv are skipped.
 # One write per task; a failed task prints a FAILED line with its context and the run goes on;
 # InterruptException is rethrown. A compile run (every code path once on small data, own RNGs,
@@ -36,10 +50,13 @@
 using CausalMixtures, Random, Statistics, Printf, Logging
 const CM = CausalMixtures
 
+const LIB = isdefined(Main, :PHASE7_CONFIRM_LIB) && Main.PHASE7_CONFIRM_LIB === true
 const ARGD = Dict(split(a, "=")[1] => split(a, "=")[2] for a in ARGS)
 phase = get(ARGD, "phase", "main")
-phase in ("main", "check", "smoke") || error("phase must be main, check or smoke")
-outfile = get(ARGD, "out", phase == "main" ? "bench/phase7_confirm.csv" : "bench/phase7_confirm_$phase.csv")
+phase in ("main", "check", "smoke", "fl") || error("phase must be main, check, smoke or fl")
+outfile = get(ARGD, "out", phase == "main" ? "bench/phase7_confirm.csv" : phase == "fl" ? "bench/phase7_fl.csv" :
+                           "bench/phase7_confirm_$phase.csv")
+repsfile = get(ARGD, "reps", "bench/phase7_fl_reps.csv")
 shard, nshard = parse.(Int, split(get(ARGD, "shard", "1/1"), "/"))
 const M = parse(Int, get(ARGD, "M", "6000"))
 const NDRAWS = parse(Int, get(ARGD, "draws", "2000"))
@@ -56,7 +73,9 @@ const CELLS = [(:mixture, 500, 0.5, 100), (:mixture, 500, 0.95, 150), (:gaussian
                (:gaussian, 500, 0.95, 50), (:mixture, 2000, 0.95, 60), (:mixture, 2000, 0.5, 40)]
 cellidx = haskey(ARGD, "cells") && ARGD["cells"] != "all" ? parse.(Int, split(ARGD["cells"], ",")) : collect(eachindex(CELLS))
 ## arm => (burnin_hold, M multiplier); thin scales with M, so every arm saves NDRAWS draws per chain
-const ARMS = Dict("D" => (0, 1), "F" => (HOLD, 1), "L" => (0, 2))
+const ARMS = Dict("D" => (0, 1), "F" => (HOLD, 1), "L" => (0, 2), "G" => (HOLD, 2))
+## the 2x M arms, which also record the window statistics of their 1x M arm (L: D's, G: F's)
+const WINARMS = ("L", "G")
 isL(ci) = CELLS[ci][1] == :mixture && CELLS[ci][2] == 2000
 
 cellkey(sc, n, r2) = join(string.((sc, n, r2, IV, "hier")), "|") * "|$DIAGNOSTIC"
@@ -71,48 +90,62 @@ const HEADER = "scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,w
                "hold,M_run,thin_run,chain_sds,win_means,win_sds,win_sep,win_rhat"
 const NCOL = length(split(HEADER, ","))
 
-## finished (cellkey, rep, arm) from this run's files (exact names)
-done = Set{Tuple{String,Int,String}}()
-dir, bn = dirname(base), basename(base)
-for f in readdir(isempty(dir) ? "." : dir; join=true)
-    occursin(Regex("^" * bn * raw"(\.shard\d+)?\.csv$"), basename(f)) || continue
-    for line in Iterators.drop(eachline(f), 1)
-        fl = split(line, ",")
-        length(fl) == NCOL || continue
-        push!(done, (join(fl[1:6], "|"), parse(Int, fl[7]), String(fl[33])))
+if !LIB   # (library use: definitions only, see the header)
+    ## finished (cellkey, rep, arm) from this run's files (exact names)
+    done = Set{Tuple{String,Int,String}}()
+    dir, bn = dirname(base), basename(base)
+    for f in readdir(isempty(dir) ? "." : dir; join=true)
+        occursin(Regex("^" * bn * raw"(\.shard\d+)?\.csv$"), basename(f)) || continue
+        for line in Iterators.drop(eachline(f), 1)
+            fl = split(line, ",")
+            length(fl) == NCOL || continue
+            push!(done, (join(fl[1:6], "|"), parse(Int, fl[7]), String(fl[33])))
+        end
     end
-end
 
-## tasks. main: L first, then F at n = 2000, then F at n = 500 (longest first, so the static
-## round-robin shards end at about the same time); rep-major within each cell
-alltasks = Tuple{Int,Int,String}[]
-if phase == "check"
-    for ci in cellidx
-        append!(alltasks, [(ci, rep, "D") for rep in 1:3])
+    ## tasks. main: L first, then F at n = 2000, then F at n = 500 (longest first, so the static
+    ## round-robin shards end at about the same time); rep-major within each cell
+    alltasks = Tuple{Int,Int,String}[]
+    if phase == "check"
+        for ci in cellidx
+            append!(alltasks, [(ci, rep, "D") for rep in 1:3])
+        end
+    elseif phase == "smoke"
+        for ci in cellidx
+            append!(alltasks, [(ci, 1, a) for a in (isL(ci) ? ("D", "F", "L") : ("D", "F"))])
+        end
+    elseif phase == "fl"
+        ## arm G on the rep list, in the file's order (cells restricted by cells=)
+        ls = readlines(repsfile)
+        strip(ls[1]) == "cell,rep" || error("$repsfile: header must be cell,rep, got $(ls[1])")
+        for l in ls[2:end]
+            isempty(strip(l)) && continue
+            ci, rep = parse.(Int, split(l, ","))
+            isL(ci) || error("$repsfile: cell $ci is not a mixture n = 2000 cell")
+            1 <= rep <= CELLS[ci][4] || error("$repsfile: rep $rep out of range for cell $ci")
+            ci in cellidx && push!(alltasks, (ci, rep, "G"))
+        end
+        length(unique(alltasks)) == length(alltasks) || error("$repsfile: duplicate (cell, rep)")
+    else
+        for ci in cellidx
+            isL(ci) && append!(alltasks, [(ci, rep, "L") for rep in 1:CELLS[ci][4]])
+        end
+        for ci in sort(cellidx; by=ci -> -CELLS[ci][2])
+            append!(alltasks, [(ci, rep, "F") for rep in 1:CELLS[ci][4]])
+        end
     end
-elseif phase == "smoke"
-    for ci in cellidx
-        append!(alltasks, [(ci, 1, a) for a in (isL(ci) ? ("D", "F", "L") : ("D", "F"))])
-    end
-else
-    for ci in cellidx
-        isL(ci) && append!(alltasks, [(ci, rep, "L") for rep in 1:CELLS[ci][4]])
-    end
-    for ci in sort(cellidx; by=ci -> -CELLS[ci][2])
-        append!(alltasks, [(ci, rep, "F") for rep in 1:CELLS[ci][4]])
-    end
-end
-key(t) = (cellkey(CELLS[t[1]][1:3]...), t[2], t[3])
-tasks = [t for (k, t) in enumerate(alltasks) if (k - 1) % nshard == shard - 1 && !(key(t) in done)]
-isfile(outfile) || open(io -> println(io, HEADER), outfile, "w")
-println("phase7_confirm ($phase): $(length(alltasks)) tasks, $(length(tasks)) to run in shard $shard/$nshard -> $outfile ",
-        "(M = $M, draws = $NDRAWS, chains = $CHAINS, hold = $HOLD)")
-flush(stdout)
+    key(t) = (cellkey(CELLS[t[1]][1:3]...), t[2], t[3])
+    tasks = [t for (k, t) in enumerate(alltasks) if (k - 1) % nshard == shard - 1 && !(key(t) in done)]
+    isfile(outfile) || open(io -> println(io, HEADER), outfile, "w")
+    println("phase7_confirm ($phase): $(length(alltasks)) tasks, $(length(tasks)) to run in shard $shard/$nshard -> $outfile ",
+            "(M = $M, draws = $NDRAWS, chains = $CHAINS, hold = $HOLD)")
+    flush(stdout)
 
-## fill the simulator's caches (population truth per DGP), as bench/phase6d.jl
-for ci in cellidx
-    sc, n, r2, _ = CELLS[ci]
-    simulate_selection(10 * 7 * 20; scenario=sc, r2=r2, iv=IV, diagnostic=DIAGNOSTIC, rng=Xoshiro(1))
+    ## fill the simulator's caches (population truth per DGP), as bench/phase6d.jl
+    for ci in cellidx
+        sc, n, r2, _ = CELLS[ci]
+        simulate_selection(10 * 7 * 20; scenario=sc, r2=r2, iv=IV, diagnostic=DIAGNOSTIC, rng=Xoshiro(1))
+    end
 end
 
 ## the run's parameters for an arm (bench/phase6d.jl's, plus burnin_hold)
@@ -129,7 +162,8 @@ head_out(out::CM.GibbsOut, S::Integer) = CM.GibbsOut(out.out_data[1:0], out.out_
                                                     out.out_hyper[1:S], out.out_sep[1:S], out.out_r[1:S], out.thin,
                                                     out.latent_thin, out.sweep0)
 
-## L only: the saved draws of L's chain in D's post-burn-in window, sweeps Mbase/4 + 1 .. Mbase
+## L and G only: the saved draws of the 2x M chain in its 1x M arm's (D's, F's) post-burn-in window,
+## sweeps Mbase/4 + 1 .. Mbase
 function window_effects(out::CM.GibbsOut, input, Mbase::Integer, wrng)
     t = out.thin
     S = Mbase ÷ t                       # last draw at or before sweep Mbase
@@ -155,6 +189,16 @@ f6(x) = @sprintf("%.6f", x)
 f4(x) = @sprintf("%.4f", x)
 jn(v, f) = join([f(x) for x in v], ";")
 
+## one chain of a task: the arm's params, crng = Xoshiro(seed + 1000ch), dpm_init and dpm! on crng.
+## Returns crng too, which the task's effects then use (and bench/phase7_fl_check.jl compares F and G
+## through this function)
+function run_chain(raw, priors_, arm::AbstractString, Mbase::Integer, ndraws::Integer, seed::Integer, ch::Integer)
+    p = arm_params(arm, Mbase, ndraws)
+    crng = Xoshiro(seed + 1000ch)
+    st, input, out = CM.dpm!(CM.dpm_init(raw, priors_, p; rng=crng)...; rng=crng)
+    return st, input, out, crng, p
+end
+
 function run_task(ci, rep, arm; Mbase::Integer=M, ndraws::Integer=NDRAWS, chains::Integer=CHAINS, write::Bool=true,
                   ncell::Integer=CELLS[ci][2])
     sc, _, r2, _ = CELLS[ci]
@@ -174,9 +218,7 @@ function run_task(ci, rep, arm; Mbase::Integer=M, ndraws::Integer=NDRAWS, chains
         R = priors_.prior_theta.prior_Sigma.R
         rdata = auto_sigma_scale(raw).r
         for ch in 1:chains
-            p = arm_params(arm, Mbase, ndraws)
-            crng = Xoshiro(seed + 1000ch)
-            st, input, out = CM.dpm!(CM.dpm_init(raw, priors_, p; rng=crng)...; rng=crng)
+            st, input, out, crng, p = run_chain(raw, priors_, arm, Mbase, ndraws, seed, ch)
             b = length(out.out_dp) ÷ 4
             push!(effs, CM.effects(out, input; rng=crng, burn=b, n_g0=N_G0))
             sp = out.out_sep[(b + 1):end]
@@ -186,14 +228,14 @@ function run_task(ci, rep, arm; Mbase::Integer=M, ndraws::Integer=NDRAWS, chains
             append!(rp, out.out_r[(b + 1):end])
             a = collapsed_acceptance(st)
             push!(acc, a.rate); push!(lam, a.lambda)
-            if arm == "L"
+            if arm in WINARMS
                 we, ws = window_effects(out, input, Mbase, Xoshiro(seed + 1000ch + 500))
                 push!(weffs, we); push!(wsep, ws)
             end
         end
         e = CM.effects_summary(effs)
     end
-    ew = arm == "L" ? CM.effects_summary(weffs) : nothing
+    ew = arm in WINARMS ? CM.effects_summary(weffs) : nothing
     fm(v) = isempty(v) ? "NaN" : f4(mean(v))
     rows = String[]
     for (est, ptruth, struth) in ((:pate, s.truth.population.pate, s.truth.sample.ate),
@@ -203,10 +245,10 @@ function run_task(ci, rep, arm; Mbase::Integer=M, ndraws::Integer=NDRAWS, chains
         lo, hi = v.q[1], v.q[3]
         cm = jn([mean(getfield(x, est)) for x in effs], f6)
         csd = jn([std(getfield(x, est)) for x in effs], f6)
-        wm = arm == "L" ? jn([mean(getfield(x, est)) for x in weffs], f6) : "NA"
-        wsd = arm == "L" ? jn([std(getfield(x, est)) for x in weffs], f6) : "NA"
-        wsp = arm == "L" ? jn(wsep, f4) : "NA"
-        wrh = arm == "L" ? f4(getfield(ew, est).rhat) : "NA"
+        wm = arm in WINARMS ? jn([mean(getfield(x, est)) for x in weffs], f6) : "NA"
+        wsd = arm in WINARMS ? jn([std(getfield(x, est)) for x in weffs], f6) : "NA"
+        wsp = arm in WINARMS ? jn(wsep, f4) : "NA"
+        wrh = arm in WINARMS ? f4(getfield(ew, est).rhat) : "NA"
         push!(rows, join(Any[sc, CELLS[ci][2], r2, IV, "hier", DIAGNOSTIC, rep, seed, est,
                              f6(v.mean), f6(lo), f6(hi), f6(hi - lo),
                              f6(ptruth), f6(struth), Int(lo < ptruth < hi), Int(lo < struth < hi),
@@ -228,28 +270,31 @@ function run_task(ci, rep, arm; Mbase::Integer=M, ndraws::Integer=NDRAWS, chains
     return rows
 end
 
-## compile run: every code path (arms D, F with the hold and L with its window) once on small
-## data, with the task's own seeds (nothing written; the RNGs are local to the task)
-let t0 = time()
-    redirect_stdout(devnull) do; with_logger(NullLogger()) do
-        for (ci, arm) in ((5, "F"), (5, "L"), (3, "D"))
-            run_task(ci, 1, arm; Mbase=24, ndraws=8, chains=2, write=false, ncell=200)
-        end
-    end end
-    @printf("compile run done (%.0f s)\n", time() - t0)
-    flush(stdout)
-end
-
-for (ci, rep, arm) in tasks
-    try
-        run_task(ci, rep, arm)
-    catch err
-        err isa InterruptException && rethrow()
-        bt = catch_backtrace()
-        fr = join([sprint(show, f) for f in stacktrace(bt)[1:min(3, end)]], " <- ")
-        println("FAILED $(cellkey(CELLS[ci][1:3]...)) rep $rep arm $arm (seed $(repseed(cellkey(CELLS[ci][1:3]...), rep))): ",
-                sprint(showerror, err), " at ", fr)
+if !LIB   # (library use: definitions only, see the header)
+    ## compile run: every code path (arms D, F with the hold and L with its window; phase=fl: G with
+    ## its window, and D) once on small data, with the task's own seeds (nothing written; the RNGs are
+    ## local to the task)
+    let t0 = time()
+        redirect_stdout(devnull) do; with_logger(NullLogger()) do
+            for (ci, arm) in (phase == "fl" ? ((5, "G"), (3, "D")) : ((5, "F"), (5, "L"), (3, "D")))
+                run_task(ci, 1, arm; Mbase=24, ndraws=8, chains=2, write=false, ncell=200)
+            end
+        end end
+        @printf("compile run done (%.0f s)\n", time() - t0)
         flush(stdout)
     end
+
+    for (ci, rep, arm) in tasks
+        try
+            run_task(ci, rep, arm)
+        catch err
+            err isa InterruptException && rethrow()
+            bt = catch_backtrace()
+            fr = join([sprint(show, f) for f in stacktrace(bt)[1:min(3, end)]], " <- ")
+            println("FAILED $(cellkey(CELLS[ci][1:3]...)) rep $rep arm $arm (seed $(repseed(cellkey(CELLS[ci][1:3]...), rep))): ",
+                    sprint(showerror, err), " at ", fr)
+            flush(stdout)
+        end
+    end
+    println("phase7_confirm ($phase): finished")
 end
-println("phase7_confirm ($phase): finished")
