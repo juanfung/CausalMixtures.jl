@@ -128,25 +128,47 @@ separated-units share.
   than `collapsed_adapt` sweeps and discard them, e.g. `effects(...; burn)` with
   `burn * thin >= collapsed_adapt`. `dpm!` warns while a chain has not passed them, and `effects`
   warns when its `burn` does not cover them (both even with `verbose=false`).
-- `burnin_hold` (Phase 7, F6; default 0 = off, under evaluation): during the chain's first
-  `burnin_hold` sweeps the marginal sampler holds the shared slopes and (m, τ²) at a one-cluster fit
-  computed before sweep 1. Only for `model="marginal"`, `slopes=:common`, `hierarchical=true`
-  (`ArgumentError` otherwise). The held sweeps are burn-in only: discard them like the adaptive
-  sweeps (`dpm!` and `effects` warn, with the threshold max(`collapsed_adapt`, `burnin_hold`)).
-  The fit is computed only on a chain's first `dpm!` call (no sweeps run yet); see `src/dpm_marginal.jl`.
+- `burnin_hold` (Phase 7, F6; default `:auto` since Phase 7 stage 6): during the chain's first H
+  sweeps (counted over `dpm!` calls) the marginal sampler holds the shared slopes and (m, τ²) at a
+  one-cluster fit computed before sweep 1. `:auto` gives H = 500 for `model="marginal"`,
+  `slopes=:common`, `hierarchical=true`, and 0 (no hold) for everything else; an integer H ≥ 0
+  sets it explicitly (0 = off). An explicit H > 0 is only for that scope (`ArgumentError`
+  otherwise). The positional `InputParams(...)` constructors give 0. `hold_sweeps(params)` returns
+  the resolved H. Evidence: `bench/phase7_confirm.md` (at mixture n = 2000 it removes almost all
+  trapped chains: reps with a trapped chain 14 → 0 of 100).
+  - **The held sweeps are burn-in only**: discard them like the adaptive sweeps (`dpm!` and
+    `effects` warn, with the threshold max(`collapsed_adapt`, H); the messages print the resolved
+    value, e.g. `burnin_hold = :auto (500)`). Under the defaults `collapsed_adapt = 1000` > 500, so
+    the burn-in requirement is unchanged; a chain of M ≤ 500 sweeps is held throughout (and warned).
+  - The fit is computed only on a chain's first `dpm!` call (no sweeps run yet). A chain whose hold
+    is set after it started, or whose first call used `test=true`, gets no fit: its remaining held
+    sweeps hold the current values, which may be a trapped state (valid, but useless).
+    `dpm!(...; test=true)` runs without the hold. See `src/dpm_marginal.jl`.
 - The model-dependent defaults (`collapsed_move`, `sigma_scale`) are set by the keyword
-  constructor; changing `params.model` afterwards does not recompute them.
+  constructor; changing `params.model` afterwards does not recompute them. **`burnin_hold = :auto`
+  is the exception**: it is resolved each time it is read, so it follows a later change of
+  `model`, `slopes` or `hierarchical` (and never throws for it). For example,
+  `p = InputParams(model="dpm"); p.model = "marginal"` gets the hold (500 sweeps) but not the
+  collapsed move (`p.collapsed_move` stays `:none`).
+- **Results change (Phase 7 stage 6):** every `marginal` chain with `slopes=:common` and
+  `hierarchical=true` built with the keyword constructor now runs the hold by default, so its
+  output for a given seed differs from earlier versions (the extra fit also takes one draw from the
+  chain's RNG). Pass `burnin_hold=0` to reproduce them.
 - **Saved objects from before Phase 7 (upgrade note):** Phase 7 added the field
   `InputParams.burnin_hold`, so a `GibbsInput` (and anything holding one) saved by an earlier
   version no longer loads as an `InputParams`: `Serialization.deserialize` fails (e.g. `EOFError`),
   and JLD2 (`dpm_dump!` / `dpm_load`) returns a reconstructed type at best. Such a chain cannot be
-  continued; rebuild the input with `dpm_init` (same data, priors and params) and re-run it.
-  Saved `GibbsOut` draws without the input are not affected. (Example: the Phase 7 stage-1 end
-  states in `bench/logs/phase7_diag/states/*.jls`.)
+  continued; rebuild the input with `dpm_init` (same data, priors and params) and re-run it. Saved
+  `GibbsOut` draws without the input are not affected. (Example: the Phase 7 stage-1 end states in
+  `bench/logs/phase7_diag/states/*.jls`.) Stage 6 changed the field's type from `Int64` to
+  `Union{Int64,Symbol}`: saves made by Phase 7 before stage 6 still load, with their integer value
+  (checked with `Serialization` and JLD2 on Julia 1.12), but a save holding `burnin_hold = :auto`
+  cannot be read by an earlier version.
 - Bench runs recorded before Phase 6e (marginal) or 6f (gaussian) (`bench/`) used the move off,
   the default then. The scripts whose settings are fully pinned (`bench/coverage.jl`, via `move=none`,
   `bench/phase6a_prime_ar.jl`, `bench/phase6c.jl`) pin `collapsed_move=:none`; the older phase-4/5
-  scripts do not, and no longer reproduce their records.
+  scripts do not, and no longer reproduce their records. Every bench script recorded before Phase 7
+  stage 6 pins `burnin_hold=0` (no hold, as recorded); `bench/phase7_confirm.jl` sets it per arm.
 
 ## Testing
 
