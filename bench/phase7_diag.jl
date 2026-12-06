@@ -591,7 +591,7 @@ function selftest()
     function viadpm(lt)
         p = CM.InputParams(M=Mt, thin=THIN, latent_thin=lt, scale_data=(true, true), verbose=false, model="marginal",
                            slopes=:common, hierarchical=true, sigma_scale=:hier, collapsed_move=:all, collapsed_steps=1,
-                           collapsed_adapt=1000)
+                           collapsed_adapt=1000, burnin_hold=0)   # pinned: arm D (stage 6 :auto)
         rng = Xoshiro(R.seed + 1000)
         st, input, out = with_logger(NullLogger()) do
             CM.dpm!(CM.dpm_init(R.raw, R.priors, p; rng=rng)...; rng=rng)

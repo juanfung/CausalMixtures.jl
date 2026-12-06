@@ -116,7 +116,7 @@ function run_task(ci, rep, arm)
         for ch in 1:chains
             p = CM.InputParams(M=M, thin=max(1, M ÷ ndraws), scale_data=(true, true), verbose=false, model="marginal",
                                slopes=:common, hierarchical=true, sigma_scale=:hier,
-                               collapsed_move=move, collapsed_steps=1, collapsed_adapt=1000)
+                               collapsed_move=move, collapsed_steps=1, collapsed_adapt=1000, burnin_hold=0)   # pinned (stage 6 :auto)
             crng = Xoshiro(seed + 1000ch)
             st, input, out = CM.dpm!(CM.dpm_init(raw, priors_, p; rng=crng)...; rng=crng)
             b = length(out.out_dp) ÷ 4

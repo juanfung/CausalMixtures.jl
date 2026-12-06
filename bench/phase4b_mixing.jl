@@ -21,9 +21,9 @@ println("|---|---|---|---|---|---|---|---|---|---|---|---|")
 for ls in (:augmented, :r2), sl in (:common, :cluster)
     pr = setup_default_priors(2, 3; slopes=sl)
     params = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model="marginal",
-                                        slopes=sl, label_step=ls)
+                                        slopes=sl, label_step=ls, burnin_hold=0)
     let rng = Xoshiro(1), p2 = CausalMixtures.InputParams(M=3, scale_data=(true, true), verbose=false,
-                                                          model="marginal", slopes=sl, label_step=ls)
+                                                          model="marginal", slopes=sl, label_step=ls, burnin_hold=0)
         CausalMixtures.dpm!(CausalMixtures.dpm_init(raw, pr, p2; rng=rng)...; rng=rng)
     end
     ates, ks, als, secs = Vector{Vector{Float64}}(), Vector{Vector{Float64}}(), Vector{Vector{Float64}}(), Float64[]

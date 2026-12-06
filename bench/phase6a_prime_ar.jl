@@ -13,7 +13,7 @@ for r2 in (0.5, 0.95)
         effs, rs, ks, k5 = CM.Effects[], Vector{Float64}[], Float64[], Float64[]
         for c in 1:2
             p = CM.InputParams(M=4000, scale_data=(true, true), verbose=false, model="marginal", sigma_scale=:hier,
-                               r_shape=a, r_rate=a / 0.153, collapsed_move=:none)   # pinned (Phase 6e default :all)
+                               r_shape=a, r_rate=a / 0.153, collapsed_move=:none, burnin_hold=0)   # pinned (Phase 6e default :all; Phase 7 stage 6 :auto)
             rng = Xoshiro(100 + c)
             _, input, out = CM.dpm!(CM.dpm_init(raw, setup_default_priors(raw), p; rng=rng)...; rng=rng)
             push!(effs, effects(out, input; rng=rng, burn=1000, n_g0=5))

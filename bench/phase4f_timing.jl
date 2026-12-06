@@ -13,7 +13,7 @@ cfgs = [("blocked (J = 20)", "blocked", :cluster, false, setup_default_priors(2,
         ("gaussian, ridge off", "gaussian", :common, false, setup_default_priors(2, 3; J=1)),
         ("gaussian, ridge on", "gaussian", :common, true, setup_default_priors(2, 3; J=1))]
 function run(model, sl, ls, pr, M)
-    p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, ridge_block=ls)
+    p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, ridge_block=ls, burnin_hold=0)
     rng = Xoshiro(20261121)
     init = CausalMixtures.dpm_init(raw, pr, p; rng=rng)
     GC.gc()

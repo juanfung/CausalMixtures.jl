@@ -44,7 +44,7 @@ end
 model, sl = sampler == "marginal_common" ? ("marginal", :common) : sampler == "marginal_cluster" ? ("marginal", :cluster) :
             sampler == "gaussian" ? ("gaussian", :common) : ("blocked", :cluster)
 pr = setup_default_priors(2, 3; J = model == "gaussian" ? 1 : 20, slopes=sl)
-params = CM.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, latent_thin=10)
+params = CM.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, latent_thin=10, burnin_hold=0)
 effs = Effects[]
 pred = Float64[]
 for c in 1:chains

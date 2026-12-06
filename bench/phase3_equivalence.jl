@@ -23,7 +23,7 @@ function chain_summary(model, seed, M, burn)
     data = generate_hedonic_data(500, 1234)
     raw = CausalMixtures.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
     priors = setup_default_priors(2, 3; J = model == "gaussian" ? 1 : 20)
-    params = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model)
+    params = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, burnin_hold=0)
     Random.seed!(seed)
     t = @elapsed (state, input, out) = CausalMixtures.dpm!(CausalMixtures.dpm_init(raw, priors, params)...)
     n, kx, kz = input.dims.n, input.dims.kx, input.dims.kz

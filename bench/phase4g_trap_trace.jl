@@ -13,7 +13,7 @@ raw = CM.RawData(s.formulas.formula_y, s.formulas.formula_d, s.df)
 pr = setup_default_priors(raw)
 ch = 3
 ## (1) the on-chain, saving every sweep, latent labels every sweep for the first 1500
-p = CM.InputParams(M=1500, thin=1, latent_thin=1, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:outcome)
+p = CM.InputParams(M=1500, thin=1, latent_thin=1, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:outcome, burnin_hold=0)
 crng = Xoshiro(seed + 1000ch)
 st, input, out = CM.dpm!(CM.dpm_init(raw, pr, p; rng=crng)...; rng=crng)
 kz, kx = input.dims.kz, input.dims.kx
@@ -31,7 +31,7 @@ for m in vcat(1:100:1500, max(1, lo - 40):2:min(1500, lo + 20)) |> unique |> sor
 end
 flush(stdout)
 ## (2) continue the separated state with the move OFF for 3000 sweeps
-p0 = CM.InputParams(M=3000, thin=1, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:none)
+p0 = CM.InputParams(M=3000, thin=1, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:none, burnin_hold=0)
 _, in0, out0 = CM.dpm_init(raw, pr, p0; rng=Xoshiro(7))
 st2, _, out0 = CM.dpm!(st, in0, out0; rng=Xoshiro(8))
 println("move OFF from the end state: sep by 500-sweep block ", join([@sprintf("%.3f", mean(out0.out_sep[i:i+499])) for i in 1:500:2501], " "))

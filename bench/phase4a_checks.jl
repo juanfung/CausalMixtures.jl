@@ -41,9 +41,9 @@ end
 
 results = Dict{String,Any}()
 for (name, model, slopes, pr) in configs
-    params = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=slopes)
+    params = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=slopes, burnin_hold=0)
     ## compile
-    let rng = Xoshiro(1), p2 = CausalMixtures.InputParams(M=3, scale_data=(true, true), verbose=false, model=model, slopes=slopes)
+    let rng = Xoshiro(1), p2 = CausalMixtures.InputParams(M=3, scale_data=(true, true), verbose=false, model=model, slopes=slopes, burnin_hold=0)
         CausalMixtures.dpm!(CausalMixtures.dpm_init(raw, pr, p2; rng=rng)...; rng=rng)
     end
     ates, ks, alphas, sig, secs = Vector{Vector{Float64}}(), Vector{Vector{Float64}}(), Vector{Vector{Float64}}(), Matrix{Float64}[], Float64[]

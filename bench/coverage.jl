@@ -103,7 +103,7 @@ function run_rep(c, rep)
         for ch in 1:chains
             p = CM.InputParams(M=M, thin=max(1, M ÷ ndraws), scale_data=(true, true), verbose=false, model="marginal",
                                sigma_scale = pr == "hier" ? :hier : :fixed,
-                               collapsed_move=move, collapsed_adapt=CADAPT)
+                               collapsed_move=move, collapsed_adapt=CADAPT, burnin_hold=0)   # pinned: no hold (Phase 7 stage 6 :auto)
             crng = Xoshiro(seed + 1000ch)
             _, input, out = CM.dpm!(CM.dpm_init(raw, priors_, p; rng=crng)...; rng=crng)
             b = length(out.out_dp) ÷ 4

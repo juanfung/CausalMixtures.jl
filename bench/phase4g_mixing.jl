@@ -68,7 +68,7 @@ function run_task(sc, rep, arm)
     effs, ks, seps, acc, acca, lam = CM.Effects[], Float64[], Float64[], Float64[], Float64[], Float64[]
     t = @elapsed for ch in 1:chains
         p = CM.InputParams(M=M, thin=max(1, M ÷ ndraws), scale_data=(true, true), verbose=false,
-                           model="marginal", collapsed_move=arm)
+                           model="marginal", collapsed_move=arm, burnin_hold=0)
         crng = Xoshiro(seed + 1000ch)
         st, input, out = CM.dpm!(CM.dpm_init(raw, pr, p; rng=crng)...; rng=crng)
         b = length(out.out_dp) ÷ 4

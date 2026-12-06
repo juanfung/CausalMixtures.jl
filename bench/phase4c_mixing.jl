@@ -44,7 +44,7 @@ for (model, sl, r3) in (("marginal", :common, false), ("marginal", :common, true
     occursin(ONLY, "$model $sl") || continue
     pr = setup_default_priors(2, 3; J = model == "gaussian" ? 1 : 20, slopes=sl)
     mk(Mi) = CM.InputParams(M=Mi, scale_data=(true, true), verbose=false, model=model, slopes=sl,
-                            sigma23_step=r3, latent_thin=1)
+                            sigma23_step=r3, latent_thin=1, burnin_hold=0)
     let rng = Xoshiro(1)
         CM.dpm!(CM.dpm_init(raw, pr, mk(3); rng=rng)...; rng=rng)
     end

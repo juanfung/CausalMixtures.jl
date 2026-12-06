@@ -99,7 +99,7 @@ else
     model = sampler
     M = length(ARGS) > 3 ? parse(Int, ARGS[4]) : (model == "gaussian" ? 100_000 : 50_000)
     thin = max(1, M ÷ 10_000)
-    params = CM.InputParams(M=M, thin=thin, scale_data=(true, true), verbose=false, model=model, slopes=:common)
+    params = CM.InputParams(M=M, thin=thin, scale_data=(true, true), verbose=false, model=model, slopes=:common, burnin_hold=0)
     pr = setup_default_priors(2, 3; J = model == "gaussian" ? 1 : 20)
     s12, s13, effs = Vector{Float64}[], Vector{Float64}[], CM.Effects[]
     for c in 1:8

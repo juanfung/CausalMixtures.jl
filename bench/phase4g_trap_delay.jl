@@ -14,10 +14,10 @@ for rep in parse.(Int, split(ARGS[1], ","))
     pates, seps1, seps2 = Float64[], Float64[], Float64[]
     for ch in 1:4
         crng = Xoshiro(seed + 1000ch)
-        p0 = CM.InputParams(M=1000, thin=1, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:none)
+        p0 = CM.InputParams(M=1000, thin=1, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:none, burnin_hold=0)
         st, _, out0 = CM.dpm!(CM.dpm_init(raw, pr, p0; rng=crng)...; rng=crng)
         p1 = CM.InputParams(M=5000, thin=2, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:outcome,
-                            collapsed_adapt=2000)
+                            collapsed_adapt=2000, burnin_hold=0)
         _, in1, _ = CM.dpm_init(raw, pr, p1; rng=Xoshiro(1))
         st, in1, out1 = CM.dpm!(st, in1, CM.GibbsOut(0); rng=crng)
         e = CM.effects(out1, in1; rng=crng, burn=500, n_g0=5)

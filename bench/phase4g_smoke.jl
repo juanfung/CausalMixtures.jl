@@ -31,7 +31,7 @@ println("generate_hedonic_data(500, 1234), dgp = $dgp (sample ATE $(round(te.ate
         "effects(n_g0 = 5); julia $(VERSION), $(Threads.nthreads()) thread(s).\n")
 
 params(mv; MM=M) = CM.InputParams(M=MM, thin = MM == M ? thin : 1, scale_data=(true, true), verbose=false,
-                                  model="marginal", collapsed_move=mv)
+                                  model="marginal", collapsed_move=mv, burnin_hold=0)
 rows = []
 for mv in (:none, :outcome, :all)
     ## compile run

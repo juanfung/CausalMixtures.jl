@@ -64,7 +64,7 @@ flush(stdout)
 chainseed(s, c) = Int(hash((s, c, SEED0)) % typemax(Int32))
 params(model, arm, MM) = CM.InputParams(M=MM, thin=MM == M ? thin : 1, scale_data=(true, true), verbose=false, model=model,
                                         slopes=:common, hierarchical=true, sigma_scale=:hier,
-                                        collapsed_move=arm, collapsed_steps=1, collapsed_adapt=1000)
+                                        collapsed_move=arm, collapsed_steps=1, collapsed_adapt=1000, burnin_hold=0)   # pinned (stage 6 :auto)
 
 function setup(s)
     if DGP == "hedonic"

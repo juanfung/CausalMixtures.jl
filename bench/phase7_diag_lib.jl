@@ -36,7 +36,7 @@ repclass(r2, rep) = rep in trapped_reps(r2) ? "trapped" : rep in SLOW[r2] ? "slo
 ## arm D settings (bench/phase6d.jl)
 diag_params(M::Integer) = CM.InputParams(M=M, thin=THIN, scale_data=(true, true), verbose=false, model="marginal",
                                          slopes=:common, hierarchical=true, sigma_scale=:hier, collapsed_move=:all,
-                                         collapsed_steps=1, collapsed_adapt=1000)
+                                         collapsed_steps=1, collapsed_adapt=1000, burnin_hold=0)   # pinned: arm D (stage 6 :auto)
 
 ## fill the simulator's population-truth caches, as bench/phase6d.jl does before any task
 fill_caches() = for r2 in R2S

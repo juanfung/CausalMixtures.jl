@@ -38,7 +38,7 @@ units = vcat(findall(==(1), dobs)[1:3], findall(==(0), dobs)[1:3])
 function run_config(model)
     sl = :common
     pr = setup_default_priors(2, 3; J = model == "gaussian" ? 1 : 20, slopes=sl)
-    params = CM.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, latent_thin=1)
+    params = CM.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, latent_thin=1, burnin_hold=0)
     traces = Dict{String,Vector{Vector{Float64}}}()
     names = String[]
     put!(nm, v) = (haskey(traces, nm) || (traces[nm] = Vector{Float64}[]; push!(names, nm)); push!(traces[nm], v))

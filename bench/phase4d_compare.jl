@@ -36,7 +36,7 @@ println("| Data (sample ATE) | Slopes | Hierarchical | ATE mean (sd) | ATE ESS /
 println("|---|---|---|---|---|---|---|---|---|---|---|")
 for (dname, raw, sate) in datasets, sl in (:common, :cluster), hier in (false, true)
     pr = setup_default_priors(2, 3; slopes=sl)
-    mk(Mi) = CM.InputParams(M=Mi, scale_data=(true, true), verbose=false, model="marginal", slopes=sl, hierarchical=hier)
+    mk(Mi) = CM.InputParams(M=Mi, scale_data=(true, true), verbose=false, model="marginal", slopes=sl, hierarchical=hier, burnin_hold=0)
     ates, ks, seps, hyp = Vector{Vector{Float64}}(), Vector{Vector{Float64}}(), Float64[], Vector{Float64}[]
     for c in 1:chains
         rng = Xoshiro(SEED + c)

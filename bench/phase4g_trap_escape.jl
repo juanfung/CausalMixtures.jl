@@ -10,13 +10,13 @@ s = simulate_selection(n; scenario=sc, r2=r2, iv=iv, diagnostic=diagnostic, rng=
 raw = CM.RawData(s.formulas.formula_y, s.formulas.formula_d, s.df)
 pr = setup_default_priors(raw)
 ch = 3
-p = CM.InputParams(M=300, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:outcome)
+p = CM.InputParams(M=300, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:outcome, burnin_hold=0)
 crng = Xoshiro(seed + 1000ch)
 st, input, out = CM.dpm!(CM.dpm_init(raw, pr, p; rng=crng)...; rng=crng)
 d = input.data.d
 println("after 300 sweeps with the move: sep ", CM.separated_share(st.state_dp, d))
 ## continue with the move OFF, in chunks
-_, in0, _ = CM.dpm_init(raw, pr, CM.InputParams(M=300, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:none); rng=Xoshiro(7))
+_, in0, _ = CM.dpm_init(raw, pr, CM.InputParams(M=300, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=:none, burnin_hold=0); rng=Xoshiro(7))
 ## and, from the same state, with the move ON (post-adaptation sweeps)
 st_on = deepcopy(st)
 r0, r1 = Xoshiro(8), Xoshiro(9)

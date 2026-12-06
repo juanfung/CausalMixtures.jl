@@ -14,7 +14,7 @@ raw = CausalMixtures.RawData(data.formulas.formula_y, data.formulas.formula_d, d
 priors = Dict("C0" => (J -> setup_default_priors(7; J=J)), "C3" => (J -> setup_default_priors(2, 3; J=J)))
 
 function run(model, prior, M; seed=20261121)
-    p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model)
+    p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, burnin_hold=0)
     pr = priors[prior](model == "gaussian" ? 1 : 20)
     Random.seed!(seed)
     init = CausalMixtures.dpm_init(raw, pr, p)

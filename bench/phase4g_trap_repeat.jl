@@ -20,7 +20,7 @@ s = simulate_selection(n; scenario=sc, r2=r2, iv=iv, diagnostic=diagnostic, rng=
 raw = CM.RawData(s.formulas.formula_y, s.formulas.formula_d, s.df)
 pr = setup_default_priors(raw)
 ip(M, arm, adapt) = CM.InputParams(M=M, scale_data=(true, true), verbose=false, model="marginal",
-                                   collapsed_move=arm, collapsed_adapt=adapt)
+                                   collapsed_move=arm, collapsed_adapt=adapt, burnin_hold=0)
 
 ## the start states: the trapping chain after 25 (entry) and 300 (escape) sweeps with :outcome
 crng = Xoshiro(seed + 1000ch)

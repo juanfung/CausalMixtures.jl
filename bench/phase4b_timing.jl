@@ -11,7 +11,7 @@ cfgs = [("blocked (J = 20)", "blocked", :cluster, :r2, setup_default_priors(2, 3
         ("marginal, :cluster, 4a step (:augmented)", "marginal", :cluster, :augmented, setup_default_priors(2, 3; slopes=:cluster)),
         ("marginal, :cluster, R2", "marginal", :cluster, :r2, setup_default_priors(2, 3; slopes=:cluster))]
 function run(model, sl, ls, pr, M)
-    p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, label_step=ls)
+    p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, label_step=ls, burnin_hold=0)
     rng = Xoshiro(20261121)
     init = CausalMixtures.dpm_init(raw, pr, p; rng=rng)
     GC.gc()

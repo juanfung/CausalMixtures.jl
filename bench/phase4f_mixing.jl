@@ -38,7 +38,7 @@ println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for (model, sl) in (("gaussian", :cluster), ("marginal", :common), ("marginal", :cluster)), rb in (false, true)
     pr = setup_default_priors(2, 3; J = model == "gaussian" ? 1 : 20, slopes = model == "gaussian" ? :common : sl)
     params = CM.InputParams(M=M, scale_data=(true, true), verbose=false, model=model,
-                            slopes = model == "gaussian" ? :common : sl, latent_thin=1, ridge_block=rb)
+                            slopes = model == "gaussian" ? :common : sl, latent_thin=1, ridge_block=rb, burnin_hold=0)
     tr = Dict(k => Vector{Vector{Float64}}() for k in ("ATE", "s12", "s13", "b1", "b0", "s23", "k"))
     for c in 1:chains
         rng = Xoshiro(SEED + c)

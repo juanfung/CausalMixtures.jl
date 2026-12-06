@@ -9,7 +9,7 @@ for (name, model, sl, pr) in (("blocked", "blocked", :cluster, setup_default_pri
     ks = Vector{Vector{Float64}}(); as = Vector{Vector{Float64}}()
     for c in 1:4
         rng = Xoshiro(20261121 + c)
-        p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, thin=10)
+        p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, slopes=sl, thin=10, burnin_hold=0)
         _, inp, out = CausalMixtures.dpm!(CausalMixtures.dpm_init(raw, pr, p; rng=rng)...; rng=rng)
         k = Float64.(trace_k(out)); a = trace_alpha(out)
         push!(ks, k[301:end]); push!(as, a[301:end])

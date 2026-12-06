@@ -12,7 +12,7 @@ raw = CausalMixtures.RawData(data.formulas.formula_y, data.formulas.formula_d, d
 priors = setup_default_priors(data.true_params.ktot)
 
 function run(model, M; seed=20261121)
-    p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model)
+    p = CausalMixtures.InputParams(M=M, scale_data=(true, true), verbose=false, model=model, burnin_hold=0)
     Random.seed!(seed)
     init = CausalMixtures.dpm_init(raw, priors, p)
     GC.gc()
