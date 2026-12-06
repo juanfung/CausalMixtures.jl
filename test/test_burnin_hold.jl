@@ -274,6 +274,16 @@ end
     @test [o.sweep0 for o in outs] == [0, 5, 9]
     @test bh_snap(st) == ref1[1] && rand(rng) == ref1[3]
     @test reduce(vcat, [o.out_hyper for o in outs]) == ref1[2][5]
+    ## burnin_hold set after the chain started (batch_m > 0): no fit; sweeps <= H hold the current values
+    st, input, out, rng = bh_init(bh_params(; M=4))
+    st, input, out = bh_quiet(() -> CMB.dpm!(st, input, out; rng=rng))
+    D = DesignA(input)
+    b0, h0 = st.state_theta[1].beta[D.gidx], vcat(st.state_hyper.m, st.state_hyper.tau2)
+    input.params.burnin_hold, input.params.M = 8, 6
+    o2 = CMB.GibbsOut(0)
+    st, input, o2 = bh_quiet(() -> CMB.dpm!(st, input, o2; rng=rng))        # sweeps 5-10
+    @test all(s -> o2.out_theta[s][1].beta[D.gidx] == b0 && o2.out_hyper[s] == h0, 1:4)   # sweeps 5-8
+    @test o2.out_hyper[5] != h0
     ## a call with M = 0 before the first sweep computes no fit and takes nothing from the RNG
     st, input, out, rng = bh_init(bh_params(; M=0, burnin_hold=H))
     r0 = copy(rng)

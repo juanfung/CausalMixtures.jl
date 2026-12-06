@@ -87,6 +87,11 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## sweeps are burn-in only, not draws from the posterior: discard them (dpm! and effects warn, as
 ## for the collapsed move's adaptive sweeps). After them the sampler is the standard kernel.
 ## dpm!(...; test = true) runs without the hold. The positional constructors give 0.
+## The fit is computed only before the chain's first sweep (batch_m == 0, on a call with M > 0 and
+## test = false). If burnin_hold is set after the chain has started, or the chain's first call was
+## dpm!(...; test = true), no fit is computed: the sweeps numbered <= burnin_hold that remain hold b
+## and (m, tau2) at their current values instead. (Still burn-in only; still valid after the hold.)
+## Saved inputs from before Phase 7 lack this field and do not load (README, upgrade note).
 mutable struct InputParams
     M::Int64
     scale_data::Tuple{Bool,Bool}

@@ -128,8 +128,21 @@ separated-units share.
   than `collapsed_adapt` sweeps and discard them, e.g. `effects(...; burn)` with
   `burn * thin >= collapsed_adapt`. `dpm!` warns while a chain has not passed them, and `effects`
   warns when its `burn` does not cover them (both even with `verbose=false`).
+- `burnin_hold` (Phase 7, F6; default 0 = off, under evaluation): during the chain's first
+  `burnin_hold` sweeps the marginal sampler holds the shared slopes and (m, τ²) at a one-cluster fit
+  computed before sweep 1. Only for `model="marginal"`, `slopes=:common`, `hierarchical=true`
+  (`ArgumentError` otherwise). The held sweeps are burn-in only: discard them like the adaptive
+  sweeps (`dpm!` and `effects` warn, with the threshold max(`collapsed_adapt`, `burnin_hold`)).
+  The fit is computed only on a chain's first `dpm!` call (no sweeps run yet); see `src/dpm_marginal.jl`.
 - The model-dependent defaults (`collapsed_move`, `sigma_scale`) are set by the keyword
   constructor; changing `params.model` afterwards does not recompute them.
+- **Saved objects from before Phase 7 (upgrade note):** Phase 7 added the field
+  `InputParams.burnin_hold`, so a `GibbsInput` (and anything holding one) saved by an earlier
+  version no longer loads as an `InputParams`: `Serialization.deserialize` fails (e.g. `EOFError`),
+  and JLD2 (`dpm_dump!` / `dpm_load`) returns a reconstructed type at best. Such a chain cannot be
+  continued; rebuild the input with `dpm_init` (same data, priors and params) and re-run it.
+  Saved `GibbsOut` draws without the input are not affected. (Example: the Phase 7 stage-1 end
+  states in `bench/logs/phase7_diag/states/*.jls`.)
 - Bench runs recorded before Phase 6e (marginal) or 6f (gaussian) (`bench/`) used the move off,
   the default then. The scripts whose settings are fully pinned (`bench/coverage.jl`, via `move=none`,
   `bench/phase6a_prime_ar.jl`, `bench/phase6c.jl`) pin `collapsed_move=:none`; the older phase-4/5

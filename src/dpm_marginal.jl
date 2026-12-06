@@ -665,7 +665,10 @@ end
 ## (m, tau2) alone, failed, and holding b alone was never tested. No StateSampler field: during
 ## the hold b lives in state_theta[*].beta[gidx] and (m, tau2) in state_hyper, which no other step
 ## writes, so the fit is set once before the chain's first sweep (batch_m == 0) and a chain
-## continued inside the hold keeps the held values.
+## continued inside the hold keeps the held values. Consequence: if burnin_hold is set after the
+## chain has started (batch_m > 0), or its first call ran with test = true (no hold, no fit), no fit
+## is ever computed, and the remaining sweeps numbered <= burnin_hold hold b and (m, tau2) at their
+## current values. Those sweeps are still burn-in only, and the kernel after them is unchanged.
 ##
 ## The one-cluster fit (as D6 did it): a deepcopy of the state with every unit in one cluster, the
 ## cluster's theta drawn as dpm_init draws it for J = 1 (beta ~ N(mu, V0) of prior_beta, b being
