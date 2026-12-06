@@ -215,6 +215,9 @@ function dpm_init(data::RawData, priors::InputPriors, params::InputParams; xmats
         collapsed_intercepts(input)
         state_sampler.collapsed = CollapsedAdapt(collapsed_k(params))
     end
+    ## the burn-in hold (Phase 7, F6): marginal with slopes = :common and hierarchical = true only
+    check_burnin_hold(params)
+    warn_hold_adapt(params)
     
     ## 2e. collect all state variables
     state = GibbsState(state_data=state_data, state_dp=state_dp,
@@ -260,6 +263,7 @@ end
 ## rng: the random number generator for every draw (default: the global RNG)
 function dpm!(state::GibbsState, input::GibbsInput, out::GibbsOut=GibbsOut(0); test=false,
               rng::AbstractRNG=Random.default_rng())
+    check_burnin_hold(input.params)   # also when the params were changed after dpm_init
     if ( state.state_sampler.chain && length(out.out_dp) > 0 )
         ## append output
         out_tup = dpm_chain!(state, input, out, test = test, rng = rng)
@@ -279,11 +283,29 @@ end
 ## Phase 6e: warn when the collapsed move is on and the chain has not yet run past its adaptive
 ## sweeps 1..collapsed_adapt, which are not pi-invariant: no draw so far may be used. Not in test
 ## mode (test = true keeps the latent data fixed and skips the move)
+## Phase 7: the same for the burn-in hold's sweeps 1..burnin_hold. The threshold is the larger of
+## collapsed_adapt (move on) and burnin_hold (hold on); the message names the one(s) that apply.
 function warn_adapting(state::GibbsState, p::InputParams; test::Bool=false)
     test && return nothing
     m = state.state_sampler.batch_m
-    p.collapsed_move != :none && m <= p.collapsed_adapt &&
+    mv = p.collapsed_move != :none && m <= p.collapsed_adapt
+    hd = p.burnin_hold > 0 && m <= p.burnin_hold
+    if hd
+        thr = max(p.collapsed_move != :none ? p.collapsed_adapt : 0, p.burnin_hold)
+        @warn "burnin_hold = $(p.burnin_hold): the chain has run $m sweeps, all within its first $(p.burnin_hold) (burnin_hold) held sweeps, in which the shared slopes and (m, tau2) are held at a one-cluster fit$(mv ? ", and within the collapsed move's first $(p.collapsed_adapt) (collapsed_adapt) adaptive sweeps" : ""); these are not draws from the posterior. Continue the chain past sweep $thr (call dpm! again) and discard its first $thr sweeps as burn-in (effects(...; burn)); or pass InputParams(burnin_hold = 0)."
+    elseif mv
         @warn "collapsed_move = :$(p.collapsed_move): the chain has run $m sweeps, all within the move's first $(p.collapsed_adapt) (collapsed_adapt) adaptive sweeps, which are not draws from the posterior. Continue the chain past sweep $(p.collapsed_adapt) (call dpm! again) and discard the adaptive sweeps as burn-in (effects(...; burn)); or pass InputParams(collapsed_move = :none)."
+    end
+    return nothing
+end
+
+## Phase 7: burnin_hold >= collapsed_adapt with the move on puts all of the move's adaptation
+## inside the hold, so the frozen proposal is tuned to the held state rather than to the free
+## chain. The chain stays valid (both are burn-in only), so this warns rather than rejects.
+## collapsed_adapt = 0 (no adaptation) does not warn.
+function warn_hold_adapt(p::InputParams)
+    (p.burnin_hold > 0 && p.collapsed_move != :none && p.collapsed_adapt > 0 && p.burnin_hold >= p.collapsed_adapt) || return nothing
+    @warn "burnin_hold = $(p.burnin_hold) >= collapsed_adapt = $(p.collapsed_adapt): all of the collapsed move's proposal adaptation happens while the shared slopes and (m, tau2) are held, so its frozen proposal is tuned to the held state. Valid, but pass collapsed_adapt > burnin_hold to let the move adapt after the hold."
     return nothing
 end
 
@@ -356,6 +378,7 @@ function dpm_dump!(state::GibbsState, input::GibbsInput, out::GibbsOut;
     GC.gc()
     state.state_sampler.batch_n += 1
     state.state_sampler.batch_1 += state.state_sampler.batch_m # increment starting point
+    check_burnin_hold(input.params)
     dpm_sampler = set_sampler(input.params.model)
     if input.params.verbose println("Continuing from last state...") end
     state, input, out = dpm_sampler( state, input, out, rng=rng)

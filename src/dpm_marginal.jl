@@ -615,14 +615,18 @@ end
 ## latent_first = true runs (iv')-(v) first, before (i): a rotation of the sweep, used by the
 ## Geweke harness so that the latent steps' output is seen by the statistics. `sweep` is the
 ## chain's sweep number, for the collapsed move's adaptation (0: no adaptation).
+## Phase 7 (F6), used by the burn-in hold only: labels = false skips the label step (i) (the
+## one-cluster fit's frozen-label sweeps); hold = true skips (iii) and (vii), so b and (m, tau2)
+## stay at their current values (a held sweep, not pi-invariant: burn-in only). The defaults
+## (labels = true, hold = false) are the standard sweep, bit for bit.
 function marginal_sweep!(rng::AbstractRNG, state::GibbsState, input::GibbsInput, D::DesignA; test::Bool=false,
-                         latent_first::Bool=false, sweep::Integer=0)
+                         latent_first::Bool=false, sweep::Integer=0, labels::Bool=true, hold::Bool=false)
     sync_hyper!(state, D)                                # the prior of beta^c from (m, tau2)
     latent_first && !test && marginal_latent!(rng, state, input)
     ## (i) R2 by default; test = true keeps the latent data fixed, so it scores z~ instead
-    update_marginal_labels!(rng, state, input, D; r2 = input.params.label_step == :r2 && !test)
+    labels && update_marginal_labels!(rng, state, input, D; r2 = input.params.label_step == :r2 && !test)
     update_marginal_coefs!(rng, state, D)                # (ii)
-    update_global_slopes!(rng, state, D)                 # (iii)
+    hold || update_global_slopes!(rng, state, D)         # (iii), skipped while held
     if input.params.ridge_block                          # (iv) ridge block (Phase 4f) or Sigma | beta
         update_marginal_ridge!(rng, state, input, D)
     else
@@ -635,8 +639,93 @@ function marginal_sweep!(rng::AbstractRNG, state::GibbsState, input::GibbsInput,
     if input.priors.prior_dp.alpha_shape != 0.0          # (vi)
         update_alpha!(rng, state, input)
     end
-    D.hier && update_hyper!(rng, state, D)               # (vii) m, tau2
+    D.hier && !hold && update_hyper!(rng, state, D)      # (vii) m, tau2, skipped while held
     input.params.sigma_scale == :hier && update_sigma_scale!(rng, state, input)   # (viii) r (Phase 6a')
+    return state
+end
+
+## --------------------------------------------------------------------------- #
+## The burn-in hold (Phase 7, F6: InputParams(burnin_hold = H); 0 = off, the default for now).
+## Evidence: Phase 7 stage 1, D6 arm 2 (bench/phase7_diag.md, bench/phase7_diag.jl d6_fit/run_D6).
+##
+## During sweeps 1..H of the chain (counted over dpm! calls, batch_m + m, as for the collapsed
+## move's adaptation), the shared slopes b (all of D.gidx: the selection slopes gamma and the
+## outcome slopes) and the hierarchical intercept hyperparameters (m, tau2) are held at a
+## one-cluster fit: steps (iii) and (vii) of the sweep are skipped (marginal_sweep!(...; hold =
+## true)). Every other step runs as usual: labels, cluster coefficients, Sigma, the collapsed move,
+## latent data, alpha and r.
+##
+## Validity: the hold changes only sweeps 1..H. Those are not draws from the posterior (like the
+## collapsed move's adaptive sweeps, Phase 6e) and must be discarded as burn-in; dpm! and effects
+## warn when they are not. From sweep H + 1 on, every sweep is marginal_sweep! with its defaults,
+## the standard pi-invariant kernel, unchanged: the chain is that kernel started from the state at
+## sweep H, so convergence and the limiting distribution are unaffected.
+##
+## Only with slopes = :common and hierarchical = true (check_burnin_hold): D6 arm 1, which held
+## (m, tau2) alone, failed, and holding b alone was never tested. No StateSampler field: during
+## the hold b lives in state_theta[*].beta[gidx] and (m, tau2) in state_hyper, which no other step
+## writes, so the fit is set once before the chain's first sweep (batch_m == 0) and a chain
+## continued inside the hold keeps the held values.
+##
+## The one-cluster fit (as D6 did it): a deepcopy of the state with every unit in one cluster, the
+## cluster's theta drawn as dpm_init draws it for J = 1 (beta ~ N(mu, V0) of prior_beta, b being
+## its slopes; Sigma ~ NobileWishart(rho, rho R) of the priors); its own DesignA and its own
+## CollapsedAdapt(collapsed_k(p)) when the move is on; BURNIN_FIT_SWEEPS sweeps numbered 1..F (so
+## its move adapts as in D6) with the label step skipped; the means of b, m and tau2 over sweeps
+## BURNIN_FIT_AVG. Its RNG is Xoshiro(rand(rng, UInt64)): one fit per chain, taking one draw from
+## the chain's RNG. The chain's own labels, latent data and adaptation state are not touched.
+## F and the averaging window are D6's values and are not options.
+
+const BURNIN_FIT_SWEEPS = 300
+const BURNIN_FIT_AVG = 101:300
+
+## burnin_hold > 0 needs model = "marginal", slopes = :common and hierarchical = true
+function check_burnin_hold(p::InputParams)
+    p.burnin_hold > 0 || return nothing
+    (p.model == "marginal" && p.slopes == :common && p.hierarchical) ||
+        throw(ArgumentError("burnin_hold = $(p.burnin_hold) needs model = \"marginal\", slopes = :common and hierarchical = true " *
+                            "(got model = \"$(p.model)\", slopes = :$(p.slopes), hierarchical = $(p.hierarchical)); pass burnin_hold = 0"))
+    return nothing
+end
+
+## the one-cluster fit: (b, m, tau2), the means over sweeps BURNIN_FIT_AVG of BURNIN_FIT_SWEEPS
+## frozen-label sweeps from a copy of `state` with every unit in one cluster
+function burnin_fit(rng::AbstractRNG, state::GibbsState, input::GibbsInput)
+    frng = Xoshiro(rand(rng, UInt64))
+    p = input.params
+    fs = deepcopy(state)
+    dp = fs.state_dp
+    n = input.dims.n
+    fill!(dp.labels, 1)
+    dp.njs = [n]
+    dp.J = 1
+    rebuild_members!(dp)
+    ## theta as dpm_init draws it for J = 1 (the full prior draw; b is its slopes)
+    th = StateTheta()
+    sample_prior_theta!(frng, th, input.priors.prior_theta, 1)
+    fs.state_theta = th
+    fs.state_sampler.collapsed = p.collapsed_move == :none ? CollapsedAdapt() : CollapsedAdapt(collapsed_k(p))
+    Df = DesignA(input)
+    b, m, tau2 = zeros(length(Df.gidx)), zeros(3), zeros(3)
+    for sw in 1:BURNIN_FIT_SWEEPS
+        marginal_sweep!(frng, fs, input, Df; sweep=sw, labels=false)
+        sw in BURNIN_FIT_AVG || continue
+        b .+= fs.state_theta[1].beta[Df.gidx]
+        m .+= fs.state_hyper.m
+        tau2 .+= fs.state_hyper.tau2
+    end
+    nf = length(BURNIN_FIT_AVG)
+    return (b=b ./ nf, m=m ./ nf, tau2=tau2 ./ nf)
+end
+
+## set b (in every cluster), m and tau2 of the chain's state to the fit
+function set_burnin_fit!(state::GibbsState, input::GibbsInput, D::DesignA, fit)
+    for j in eachindex(state.state_theta)
+        th = state.state_theta[j]
+        state.state_theta[j] = Theta(beta=full_beta(D, th.beta[D.cidx], fit.b), Sigma=th.Sigma)
+    end
+    state.state_hyper.m = copy(fit.m)
+    state.state_hyper.tau2 = copy(fit.tau2)
     return state
 end
 
@@ -649,8 +738,18 @@ function dpm_marginal!(state::GibbsState, input::GibbsInput, out::GibbsOut; test
         @printf("Batch %d (Design A, slopes = %s)\nInitial J = %d\nInitial alpha = %f\nBegin sampler...",
                 state.state_sampler.batch_n, D.slopes, state.state_dp.J, state.state_dp.alpha)
     end
+    ## the burn-in hold (Phase 7, F6): sweeps 1..H of the chain, counted over dpm! calls; off in
+    ## test mode. The fit is computed once, before the chain's first sweep (batch_m == 0), and
+    ## takes one draw from rng; a chain continued inside the hold keeps the held values, which
+    ## live in the state (b in state_theta, (m, tau2) in state_hyper) and no other step writes.
+    H = test ? 0 : input.params.burnin_hold
+    check_burnin_hold(input.params)
+    if H > 0 && M > 0 && state.state_sampler.batch_m == 0
+        set_burnin_fit!(state, input, D, burnin_fit(rng, state, input))
+    end
     for m in 1:M
-        marginal_sweep!(rng, state, input, D; test=test, sweep=state.state_sampler.batch_m + m)
+        sw = state.state_sampler.batch_m + m
+        marginal_sweep!(rng, state, input, D; test=test, sweep=sw, hold=sw <= H)
         if verbose && mod(m, max(1, M ÷ 10)) == 0
             @printf("\nIteration %d: J = %d, alpha = %f", m + state.state_sampler.batch_m,
                     state.state_dp.J, state.state_dp.alpha)

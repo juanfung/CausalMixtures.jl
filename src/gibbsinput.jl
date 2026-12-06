@@ -79,6 +79,14 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## e.g. effects(...; burn) with burn * thin >= collapsed_adapt for a chain saved from sweep 1 (dpm!
 ## and effects warn otherwise). Like `sigma_scale`, the model-dependent default is set by the keyword
 ## constructor: setting p.model after construction does not recompute it.
+## `burnin_hold` (Phase 7, F6; 0 = off, the default for every model for now): during the chain's
+## first `burnin_hold` sweeps (counted over dpm! calls) the marginal sampler holds the shared slopes
+## b and the hierarchical intercept hyperparameters (m, tau2) at a one-cluster fit computed before
+## sweep 1 (src/dpm_marginal.jl, "the burn-in hold"). Only for model = "marginal" with slopes =
+## :common and hierarchical = true (dpm_init and dpm! throw an ArgumentError otherwise). The held
+## sweeps are burn-in only, not draws from the posterior: discard them (dpm! and effects warn, as
+## for the collapsed move's adaptive sweeps). After them the sampler is the standard kernel.
+## dpm!(...; test = true) runs without the hold. The positional constructors give 0.
 mutable struct InputParams
     M::Int64
     scale_data::Tuple{Bool,Bool}
@@ -97,8 +105,9 @@ mutable struct InputParams
     collapsed_move::Symbol
     collapsed_steps::Int64
     collapsed_adapt::Int64
+    burnin_hold::Int64
     function InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
-                         sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt)
+                         sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt, burnin_hold)
         thin >= 1 || throw(ArgumentError("thin must be >= 1, got $thin"))
         latent_thin >= 0 || throw(ArgumentError("latent_thin must be >= 0, got $latent_thin"))
         slopes in (:common, :cluster) || throw(ArgumentError("slopes must be :common or :cluster, got $slopes"))
@@ -109,24 +118,32 @@ mutable struct InputParams
             throw(ArgumentError("collapsed_move must be :none, :outcome or :all, got $collapsed_move"))
         collapsed_steps >= 1 || throw(ArgumentError("collapsed_steps must be >= 1, got $collapsed_steps"))
         collapsed_adapt >= 0 || throw(ArgumentError("collapsed_adapt must be >= 0, got $collapsed_adapt"))
+        burnin_hold >= 0 || throw(ArgumentError("burnin_hold must be >= 0, got $burnin_hold"))
         return new(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
-                   sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt)
+                   sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt, burnin_hold)
     end
 end
+
+## the positional form of Phases 4g-6f (before Phase 7): no burn-in hold
+InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
+            sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt) =
+    InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
+                sigma_scale, r_shape, r_rate, collapsed_move, collapsed_steps, collapsed_adapt, 0)
 
 ## the positional form before Phase 4g: the collapsed move off for every model (the old behaviour;
 ## the keyword constructor's default is :all for marginal since Phase 6e and gaussian since 6f)
 InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
             sigma_scale, r_shape, r_rate) =
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
-                sigma_scale, r_shape, r_rate, :none, 1, 1000)
+                sigma_scale, r_shape, r_rate, :none, 1, 1000, 0)
 
 InputParams(; M=100, scale_data=(false,false), verbose=true, model="dpm", thin=1, latent_thin=0, slopes=:common,
             label_step=:r2, sigma23_step=false, hierarchical=true, ridge_block=false,
             sigma_scale=(model in ("marginal", "gaussian") ? :hier : :fixed), r_shape=2.0, r_rate=2 / 0.153,
-            collapsed_move=(model in ("marginal", "gaussian") ? :all : :none), collapsed_steps=1, collapsed_adapt=1000) =
+            collapsed_move=(model in ("marginal", "gaussian") ? :all : :none), collapsed_steps=1, collapsed_adapt=1000,
+            burnin_hold=0) =
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
-                sigma_scale, Float64(r_shape), Float64(r_rate), collapsed_move, collapsed_steps, collapsed_adapt)
+                sigma_scale, Float64(r_shape), Float64(r_rate), collapsed_move, collapsed_steps, collapsed_adapt, burnin_hold)
 ## set default model to dpm
 InputParams(m, s, v) = InputParams(M=m, scale_data=s, verbose=v, model="dpm")
 
