@@ -204,3 +204,102 @@ This binds every deliverable. The reviewer checks it as strictly as the math.
 **Test before handing back:** read each section aloud in your head. If a sentence would sound odd
 from a person explaining their own package to a colleague, rewrite it. In the hand-back, list
 three passages you cut or rewrote for style.
+
+## Plan critique (fresh context), as adopted
+
+Verdict: dispatch after fixes. All of it is adopted, and it supersedes the text above where they
+differ.
+
+**1. The README's model and the `dpm` default.**
+- `InputParams()` defaults to `model = "dpm"`, the superseded sampler, with `scale_data =
+  (false, false)` and `M = 100` (`src/gibbsinput.jl:197`).
+- The README must set `model = "marginal"` and `scale_data = (true, true)` explicitly.
+- Remove its stale claims: "blocked: Reliable, default" and "Always use blocked".
+- Changing the `dpm` default is the user's call. Record it as a code issue in the hand-back; do not
+  change it.
+
+**2. How the README blocks are run.**
+- Join the `julia` blocks in order into one script. Run it with `julia --project=.` in a fresh
+  process, with nothing added.
+- Blocks that are only sketches carry one fixed marker, `# sketch: not run`, as their first line.
+  They are left out of the run, and the text says why.
+- Run at the documented M, as written. Capture every warning and list the expected ones in the
+  hand-back.
+- Save and load into a tempdir.
+- The test-suite block is marked as a sketch.
+- Currently block 2 fails: `@formula` is not defined after `using CausalMixtures, Random`.
+
+**3. The v0.2 source.** It is at
+`/private/tmp/claude-501/-Users-jandk-Documents-jff-CausalMixtures-jl/98ab9194-5ec6-4b91-a553-a3a0e0a80bf5/scratchpad/mathdoc/model_and_computation.md`.
+
+**4. D2 covers every formula, not only the changed ones.**
+- §3.1–3.7 are checked too. For example, v0.2's §3.8 drops the V_m⁻¹μ_m term, which the code
+  uses.
+- **Add:**
+  - the gaussian sweep order, which differs from marginal (`src/sampler_functions.jl:467–494`);
+  - `effects(weights = :dirichlet | :mean)`;
+  - G0 draws for the new-cluster units, which use the draw's (m, τ²), b and the learned r
+    (`draw_R`);
+  - the definitions of the separated share, k ≥ 5%, R-hat and ESS, and the Binder-loss partition
+    summary;
+  - the options `label_step = :augmented`, `slopes = :cluster`, `hierarchical = false` and
+    `alpha_shape = 0`, and the constant m_aux = 2;
+  - initialization: uniform labels over J = 20, θ from the prior, y1 = y0 = y_obs;
+  - the hold fit's constants: 300 sweeps, the average over sweeps 101–300, one RNG draw;
+  - the move's adaptation: Robbins–Monro toward 0.30, with the Hessian every 10th sweep;
+  - `warn_hold_adapt`;
+  - the 5b gold-standard sampler in §5;
+  - what "population" means in PATE: an average over the sample's covariates. State it exactly.
+- **Correction:** the no-intercept restriction applies to marginal too, not only to gaussian.
+- **The defaults table** also covers the `setup_default_priors` keywords and the constants in
+  effects and the internals. Generate it from Julia: `InputParams(model = m)` for each model,
+  plus `hold_sweeps`.
+
+**5. Accuracy checks**, written by the D2 implementer and then rerun independently by the reviewer.
+Put them in `docs/checks/model_doc_checks.jl`, committed and runnable:
+- Each closed form, as the document states it, checked against the code on random inputs:
+  `r2_score`, `LatentMoments`, `te_point`, the parameters of `update_sigma_scale!` and
+  `update_hyper!`, `sigma23_logdens`, `obs_loglik`, and `collapsed_logtarget`.
+- A Monte Carlo check of ν_Ω: E[Ω] from 1e5 draws of `NobileWishart(10, 10R)` against Ψ₂₂.₁/(ρ−3),
+  or the right expression once derived.
+- §1–2 checked against the Geweke forward simulator `prior_draw`.
+- For each formula, name the unit test that covers it, or say that none does.
+
+**6. Citations.** The text names functions, not `file:line`. An appendix maps each formula or step
+to its function and file, pinned to a commit hash.
+
+**7. The work is split.**
+- **Implementer 1 (D1 + D2):** works in the main tree and edits only `docs/model_and_computation.md`
+  and `docs/checks/`.
+- **Implementer 2 (D3):** works in a worktree and edits only `README.md`.
+- **The coordinator does D4 and D5**, then rebases and merges.
+- **D2 gets two reviewers:** one for the formulas and validity arguments, which reruns the checks;
+  one for references, validation and style. D3 gets one reviewer, for the blocks and style.
+
+**8. Also in scope for the README:**
+- a warnings table: adaptation and hold (`dpm!` / `effects`), `warn_hold_adapt`,
+  `warn_separated`, the slopes mismatch, and the gaussian J reset, each with what to do;
+- the need for an excluded instrument;
+- when to choose `slopes = :cluster`;
+- the upgrade notes, moved to an "Upgrading" section at the end;
+- the stale "Key Functions", "Notes" and "File Structure" sections.
+
+**9. References.**
+- Use the Crossref API or DOI pages, and record a DOI for each entry. Do not use Scholar snippets or
+  Wikipedia.
+- The fallback is `[verify: sources tried]`.
+- Every in-text citation needs an entry. v0.2 cites Chib & Hamilton without one.
+- Add, where they are used:
+  - Neal 2003 (slice sampling);
+  - Vehtari et al. 2021 (R-hat);
+  - Binder 1978 and Dahl 2006;
+  - Heckman 1979;
+  - Roberts & Rosenthal 2009 or Andrieu & Thoms 2008 (adaptation);
+  - Makarov 1981, and Williamson & Downs 1990 or Fan & Park 2010.
+- No outgoing request may contain the user's name, email or project details beyond what a public
+  reference lookup needs.
+
+**10. Hand-over.** D1 and D2 reach the user in the same push.
+
+**11. Rendering.** If pandoc or quarto is installed, render the math document once and report any
+errors.
