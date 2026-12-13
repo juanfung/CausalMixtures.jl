@@ -3,7 +3,7 @@
 Bayesian estimation of treatment effects in a selection model with a binary treatment. A probit
 equation selects units into treatment, each unit has two potential outcomes, and the intercepts
 and the error covariance of the three equations follow a Dirichlet process mixture of normals.
-The model follows
+The model follows Li, Poirier and Tobias (2004):
 
 Li, M., Poirier, D.J. and Tobias, J.L. (2004), Do dropouts suffer from dropping out? Estimation
 and prediction of outcome gains in generalized selection models. J. Appl. Econ., 19: 203-225.
@@ -33,7 +33,7 @@ raw = RawData(formula_y, formula_d, df)
 
 `simulate_selection` draws house-price data with a known truth. With your own data, `df` is a
 `DataFrame` with a continuous outcome, a 0/1 treatment and the covariates. The instrument
-`distance` appears only in the selection formula; see [Instruments](#instruments).
+`distance` appears only in the selection formula; see [Formulas and instruments](#formulas-and-instruments).
 
 ### Priors and settings
 
@@ -78,7 +78,7 @@ of `collapsed_adapt` (1000 sweeps) and the burn-in hold (500 sweeps). During tho
 collapsed move tunes its proposal and the shared slopes are held at a one-cluster fit, so they
 are not draws from the posterior. `effects` warns when `burn` is too small.
 
-Four chains of 6000 sweeps is what the simulation studies used at n = 500. At n ≈ 2000 the
+The simulation studies at n = 500 used four chains of 6000 sweeps. At n ≈ 2000 the
 partition mixes more slowly: run about twice as long (`M = 12000`, `thin = 6`, drop the first
 quarter) and check R-hat (`bench/phase7_fl_summary.md`). A sweep there costs about four times as
 much as at n = 500.
@@ -122,7 +122,8 @@ sort(collect(ps.k))   # posterior of the number of clusters, chain 1
 
 R-hat is the rank-normalized split R-hat of Vehtari et al. (2021). Below 1.01 the chains agree.
 Above 1.1 they do not: run longer. Aim for a bulk ESS of a few hundred for each estimand you
-report. The separated share is the share of units in clusters under 5% or over 95% treated,
+report. `chain_diagnostics` gives R-hat and ESS for the number of clusters k and for α. The
+separated share is the share of units in clusters under 5% or over 95% treated,
 where one of the two outcomes rests mostly on the prior; `dpm!` warns when it is above 5%.
 
 ### Saving, loading and continuing
@@ -141,7 +142,7 @@ length(out.out_dp)
 to `out`, so `burn` still counts from the first sweep. A save may not load after the package's
 types change; see [Upgrading](#upgrading).
 
-## Instruments
+## Formulas and instruments
 
 The selection formula should contain at least one variable that is left out of the outcome
 formula: an instrument that moves treatment but not the outcomes. Without one, the selection
