@@ -1,225 +1,320 @@
 # CausalMixtures.jl
 
-Bayesian nonparametric causal inference using Dirichlet Process Mixtures,
-inspired by:
+Bayesian estimation of treatment effects in a selection model with a binary treatment. A probit
+equation selects units into treatment, each unit has two potential outcomes, and the intercepts
+and the error covariance of the three equations follow a Dirichlet process mixture of normals.
+The model follows
 
-Li, M., Poirier, D.J. and Tobias, J.L. (2004), Do dropouts suffer from dropping
-out? Estimation and prediction of outcome gains in generalized selection models.
-J. Appl. Econ., 19: 203-225. https://doi.org/10.1002/jae.731
+Li, M., Poirier, D.J. and Tobias, J.L. (2004), Do dropouts suffer from dropping out? Estimation
+and prediction of outcome gains in generalized selection models. J. Appl. Econ., 19: 203-225.
+https://doi.org/10.1002/jae.731
 
-## Quick Reference - Working Workflow
+The model, the priors and the sampler are written up in
+[docs/model_and_computation.md](docs/model_and_computation.md).
 
-### 1. Generate/Prepare Data
+The package is not registered. Clone the repository, start Julia in it with
+`julia --project=.`, and run `] instantiate` once. The examples below run as written in that
+environment.
+
+## Workflow
+
+### Data and formulas
+
 ```julia
-using CausalMixtures, Random
+using CausalMixtures, StatsModels, Random
 
-# Option A: Use simulation utility (for testing)
-data = CausalMixtures.generate_hedonic_data(500, 1234)  # n=500, seed=1234
+sim = simulate_selection(500; scenario = :mixture, rng = Xoshiro(1))
+df = sim.df
 
-# Option B: Real data - needs DataFrame with:
-# - Y_obs: continuous outcome
-# - D_obs: binary treatment (0/1) 
-# - X, Z: covariates/instruments
+formula_y = @formula(Y_obs ~ log_sqft + age + log_lot + bedrooms + income)
+formula_d = @formula(D_obs ~ log_sqft + age + log_lot + bedrooms + income + distance)
+raw = RawData(formula_y, formula_d, df)
 ```
 
-### 2. Set Up Model
+`simulate_selection` draws house-price data with a known truth. With your own data, `df` is a
+`DataFrame` with a continuous outcome, a 0/1 treatment and the covariates. The instrument
+`distance` appears only in the selection formula; see [Instruments](#instruments).
+
+### Priors and settings
+
 ```julia
-# Define formulas
-formula_y = @formula(Y_obs ~ X)        # Outcome equation
-formula_d = @formula(D_obs ~ Z + X)    # Selection equation
+priors = setup_default_priors(raw)
 
-# Create data object
-raw_data = RawData(formula_y, formula_d, data.df)
-
-# Set up priors: the calibrated defaults (docs/priors.md), on the standardized scale,
-# so run with scale_data=(true,true). Intercept columns are found by name.
-priors = setup_default_priors(raw_data)
-# equivalently setup_default_priors(kx, kz) with kx = 2 outcome and kz = 3 selection columns
-```
-
-### 3. Run Sampler
-```julia
-# Configure sampler - USE THESE RELIABLE OPTIONS:
 params = InputParams(
-    M=3000,                    # MCMC iterations
-    scale_data=(true,true),    # Scale data
-    verbose=true,              # Show progress
-    model="blocked",           # ✅ RELIABLE (or "dpm")
-    # model="marginal"         # Design A (Phase 4a, in validation); slopes=:common or :cluster;
-    #                          # learns the Sigma scale by default (sigma_scale=:hier; :fixed for C3 as given);
-    #                          # runs the collapsed move by default (collapsed_move=:all), whose first
-    #                          # collapsed_adapt=1000 sweeps adapt and must be discarded (burn below)
-    # model="gaussian"         # the k = 1 benchmark; the same sigma_scale and collapsed_move defaults
-    thin=1,                    # save (theta_j, n_j, alpha) every thin-th iteration
-    latent_thin=0              # save latent data and labels every k-th iteration (0 = never)
+    model = "marginal",          # the recommended sampler; InputParams() defaults to "dpm"
+    scale_data = (true, true),   # the default priors assume standardized y and covariates
+    M = 6000,                    # sweeps per chain
+    thin = 3,                    # save every 3rd sweep: 2000 saved draws
+    latent_thin = 30,            # save labels and latent data every 30th sweep
+    verbose = false,
 )
-
-# Initialize and run, with an explicit random number generator (default: the global RNG)
-rng = Xoshiro(2026)
-init = dpm_init(raw_data, priors, params; rng=rng)
-state, input, output = dpm!(init...; rng=rng)
 ```
 
-### 4. Calculate Treatment Effects
-```julia
-# Per-draw, label-invariant average effects on the original y scale (discard burn-in draws:
-# burn counts saved draws, so burn * thin sweeps; with model="marginal" or "gaussian" it must
-# cover the collapsed move's 1000 adaptive sweeps, and effects warns if it does not)
-eff = effects(output, input; rng=rng, burn=1000)
-s = effects_summary(eff)          # or effects_summary([eff1, eff2, ...]) over several chains
+The default priors are set on the standardized scale, so keep `scale_data = (true, true)`.
+`latent_thin > 0` is needed for SATT, SATU and `partition_summary`. Leave the other fields at
+their defaults; they are listed under [Samplers and options](#samplers-and-options).
 
-# Posterior mean and 95% credible interval of the population ATE, ATT and ATU
-for (name, v) in pairs(s)
-    v === nothing && continue      # satt/satu need saved latent draws (latent_thin > 0)
-    println("$(name): $(round(v.mean, digits=3))  95% CI $(round.(v.q[[1, 3]], digits=3))")
+### Several chains
+
+```julia
+fits = map(1:4) do c
+    rng = Xoshiro(100 + c)
+    state, input, out = dpm!(dpm_init(raw, priors, params; rng = rng)...; rng = rng)
+    (state = state, input = input, out = out, rng = rng)
 end
 ```
 
-`effects` returns, per saved draw, PATE (the average of x'(β1 − β0) over the sample's
-covariates), PATT and PATU (the closed-form TT and TUT averaged over the treated and untreated
-units' own covariates), and, when latent draws are saved, the sample SATT and SATU. Their
-quantiles are **credible intervals** for these averages.
+Give each chain its own random number generator, and pass the same one to `dpm_init` and `dpm!`.
+One chain takes about 10 seconds on a laptop.
 
-The older `rand_ppd` + `dpm_ate` route gives something different: draws from the **predictive
-distribution of one new unit's gain** y1 − y0 at chosen covariates. Its spread includes that unit's
-own errors and depends on σ23, which the data do not identify, so its quantiles are predictive
-intervals for an individual, not confidence or credible intervals for the ATE:
+### Burn-in and run length
+
 ```julia
-xbar, wbar = mean_covariates(input)
-gains = dpm_ate(rand_ppd(rng, output, input, xbar, wbar), input)   # one new unit's gain
+burn = length(fits[1].out.out_dp) ÷ 4   # 500 saved draws, the first 1500 sweeps
 ```
 
-Partition summaries (with `latent_thin > 0`): `partition_summary(output; burn)` gives the posterior
-similarity matrix, a point partition (minimum expected Binder loss), the posterior of k and the
-separated-units share.
+`burn` counts saved draws, so it drops the first `burn * thin` sweeps. It must cover the larger
+of `collapsed_adapt` (1000 sweeps) and the burn-in hold (500 sweeps). During those sweeps the
+collapsed move tunes its proposal and the shared slopes are held at a one-cluster fit, so they
+are not draws from the posterior. `effects` warns when `burn` is too small.
 
-## Key Functions Reference
+Four chains of 6000 sweeps is what the simulation studies used at n = 500. At n ≈ 2000 the
+partition mixes more slowly: run about twice as long (`M = 12000`, `thin = 6`, drop the first
+quarter) and check R-hat (`bench/phase7_fl_summary.md`). A sweep there costs about four times as
+much as at n = 500.
 
-| Function | Purpose | Notes |
-|----------|---------|-------|
-| `generate_hedonic_data(n, seed)` | Simulate test data | Returns data object with true effects |
-| `setup_default_priors(raw_data)` | Default priors (C3, standardized scale; `marginal` and `gaussian` learn the Σ scale r by default) | or `setup_default_priors(kx, kz)`; the old `setup_default_priors(ktot)` is deprecated |
-| `dpm_init()` | Initialize sampler | Returns (state, input, output) |
-| `dpm!()` | Run MCMC sampler | Main sampling function |
-| `effects()` | Per-draw PATE, PATT, PATU (and SATT, SATU) | Original y scale; `effects_summary()` for credible intervals |
-| `partition_summary()` | Similarity matrix, point partition, posterior of k | Needs `latent_thin > 0` |
-| `rand_ppd()` | Predictive draws of a new unit's (d*, y1, y0) | Size: (3 × M) matrix |
-| `dpm_ate()` | A new unit's predictive gain y1 − y0 | Predictive intervals (depend on σ23), not ATE credible intervals |
+### Treatment effects
 
-## Sampler Status
+```julia
+effs = [effects(f.out, f.input; rng = f.rng, burn = burn) for f in fits]
+s = effects_summary(effs)
 
-| Sampler | Status | When to Use |
-|---------|--------|-------------|
-| `"blocked"` | ✅ **Reliable** | Default choice, stable |
-| `"dpm"` | ✅ **Reliable** | More flexible, research use |
-| `"marginal"` | 🧪 **In validation** | Design A (`docs/implementation_plan.md` §06): β integrated out of the label step; `slopes=:common` (default) or `:cluster`. Use `setup_default_priors(raw_data; slopes=:common)` |
+for (name, v) in pairs(s)
+    v === nothing && continue      # satt and satu need latent_thin > 0
+    lo, hi = round.(v.q[[1, 3]], digits = 3)
+    println("$name: mean $(round(v.mean, digits = 3)), 95% interval ($lo, $hi), ",
+            "R-hat $(round(v.rhat, digits = 3)), ESS $(round(Int, v.ess_bulk))")
+end
+sim.truth.population   # the simulation's pate, patt and patu
+```
 
-**Marginal and gaussian sampler options** (`InputParams` keywords; `src/gibbsinput.jl` documents them all):
-- `collapsed_move` (Phase 4g; default `:all` for `model="marginal"` since Phase 6e and for
-  `model="gaussian"` since Phase 6f, `:none` for the other models, which do not implement it): per
-  cluster, a Metropolis move of the intercepts and (σ12, σ13) with the latent data integrated out,
-  then an exact redraw of the latent data. `:outcome` moves only the outcome intercepts; `:none`
-  turns it off. **It needs an intercept in both formulas**: for a model without one (e.g.
-  `@formula(Y_obs ~ 0 + X)`), `dpm_init` errors unless you pass `collapsed_move=:none`. This is a
-  change for the gaussian model, which ran such formulas by default before Phase 6f.
-- `collapsed_steps` (default 1) MH steps per cluster per sweep; `collapsed_adapt` (default 1000):
-  the proposal adapts during the chain's first `collapsed_adapt` sweeps (counted over `dpm!`
-  calls) and is then frozen. **The adaptive sweeps are not draws from the posterior**: run more
-  than `collapsed_adapt` sweeps and discard them, e.g. `effects(...; burn)` with
-  `burn * thin >= collapsed_adapt`. `dpm!` warns while a chain has not passed them, and `effects`
-  warns when its `burn` does not cover them (both even with `verbose=false`).
-- `burnin_hold` (Phase 7, F6; default `:auto` since Phase 7 stage 6): during the chain's first H
-  sweeps (counted over `dpm!` calls) the marginal sampler holds the shared slopes and (m, τ²) at a
-  one-cluster fit computed before sweep 1. `:auto` gives H = 500 for `model="marginal"`,
-  `slopes=:common`, `hierarchical=true`, and 0 (no hold) for everything else; an integer H ≥ 0
-  sets it explicitly (0 = off). An explicit H > 0 is only for that scope (`ArgumentError`
-  otherwise). The positional `InputParams(...)` constructors give 0. `CausalMixtures.hold_sweeps(params)` returns
-  the resolved H. Evidence: `bench/phase7_confirm.md` (at mixture n = 2000 it removes almost all
-  trapped chains: reps with a trapped chain 14 → 0 of 100).
-  - **The held sweeps are burn-in only**: discard them like the adaptive sweeps (`dpm!` and
-    `effects` warn, with the threshold max(`collapsed_adapt`, H); the messages print the resolved
-    value, e.g. `burnin_hold = :auto (500)`). Under the defaults `collapsed_adapt = 1000` > 500, so
-    the burn-in requirement is unchanged; a chain of M ≤ 500 sweeps is held throughout (and warned).
-  - The fit is computed only on a chain's first `dpm!` call (no sweeps run yet). A chain whose hold
-    is set after it started, or whose first call used `test=true`, gets no fit: its remaining held
-    sweeps hold the current values, which may be a trapped state (valid, but useless).
-    `dpm!(...; test=true)` runs without the hold. See `src/dpm_marginal.jl`.
-  - **Cost:** about 1–2% of a 6000-sweep chain (`bench/phase7_timing_summary.md`).
-  - **Run length at n ≈ 2000:** the hold removes trapped chains but not the slow partition mixing.
-    Run about 2× the sweeps (e.g. M = 12000, thin 6, burn the first 25%) and check R-hat. In Phase
-    7 that left 4 of the 28 reps the hold alone left at R-hat > 1.1 still above it
-    (`bench/phase7_fl_summary.md`). Evidenced for the mixture n = 2000 simulation cells with 4
-    chains only.
-- The model-dependent defaults (`collapsed_move`, `sigma_scale`) are set by the keyword
-  constructor; changing `params.model` afterwards does not recompute them. **`burnin_hold = :auto`
-  is the exception**: it is resolved each time it is read, so it follows a later change of
-  `model`, `slopes` or `hierarchical` (and never throws for it). For example,
-  `p = InputParams(model="dpm"); p.model = "marginal"` gets the hold (500 sweeps) but not the
-  collapsed move (`p.collapsed_move` stays `:none`).
-- **Results change (Phase 7 stage 6):** every `marginal` chain with `slopes=:common` and
-  `hierarchical=true` built with the keyword constructor now runs the hold by default, so its
-  output for a given seed differs from earlier versions (the extra fit also takes one draw from the
-  chain's RNG). Pass `burnin_hold=0` to reproduce them.
-- **Saved objects from before Phase 7 (upgrade note):** Phase 7 added the field
-  `InputParams.burnin_hold`, so a `GibbsInput` (and anything holding one) saved by an earlier
-  version no longer loads as an `InputParams`: `Serialization.deserialize` fails (e.g. `EOFError`),
-  and JLD2 (`dpm_dump!` / `dpm_load`) returns a reconstructed type at best. Such a chain cannot be
-  continued; rebuild the input with `dpm_init` (same data, priors and params) and re-run it. Saved
-  `GibbsOut` draws without the input are not affected. (Example: the Phase 7 stage-1 end states in
-  `bench/logs/phase7_diag/states/*.jls`.) Stage 6 changed the field's type from `Int64` to
-  `Union{Int64,Symbol}`: saves made by Phase 7 before stage 6 still load, with their integer value
-  (checked with `Serialization` and JLD2 on Julia 1.12), but a save holding `burnin_hold = :auto`
-  cannot be read by an earlier version.
-- Bench runs recorded before Phase 6e (marginal) or 6f (gaussian) (`bench/`) used the move off,
-  the default then. The scripts whose settings are fully pinned (`bench/coverage.jl`, via `move=none`,
-  `bench/phase6a_prime_ar.jl`, `bench/phase6c.jl`) pin `collapsed_move=:none`; the older phase-4/5
-  scripts do not, and no longer reproduce their records. Every bench script recorded before Phase 7
-  stage 6 that builds marginal params pins `burnin_hold=0` (no hold, as recorded); `bench/phase7_confirm.jl` sets it per arm.
+`effects` gives one value per kept draw, on the original y scale. `pate` averages x'(β1 − β0)
+over the sample's covariates under the fitted mixture. `patt` and `patu` are the mixture's
+effects on the treated and the untreated, averaged over those units' covariates. `satt` and
+`satu` average y1 − y0 over the treated and the untreated units in the sample, with the
+counterfactual imputed. `effects_summary` pools the chains; its quantiles are credible intervals.
+
+### Diagnostics
+
+```julia
+using Statistics
+
+outs = [f.out for f in fits]
+d = chain_diagnostics(outs, fits[1].input; burn = burn)
+println("k: R-hat $(round(d[:k].rhat, digits = 3)), mean $(round(d[:k].mean, digits = 2))")
+
+sep = mean(mean(o.out_sep[(burn + 1):end]) for o in outs)
+println("separated share: $(round(100sep, digits = 1))%")
+
+ps = partition_summary(fits[1].out; burn = burn * params.thin ÷ params.latent_thin)
+sort(collect(ps.k))   # posterior of the number of clusters, chain 1
+```
+
+R-hat is the rank-normalized split R-hat of Vehtari et al. (2021). Below 1.01 the chains agree.
+Above 1.1 they do not: run longer. Aim for a bulk ESS of a few hundred for each estimand you
+report. The separated share is the share of units in clusters under 5% or over 95% treated,
+where one of the two outcomes rests mostly on the prior; `dpm!` warns when it is above 5%.
+
+### Saving, loading and continuing
+
+```julia
+file = joinpath(mktempdir(), "fits.jld2")
+JLD2.jldsave(file; fits)
+
+fits = JLD2.load(file, "fits")
+f = fits[1]
+state, input, out = dpm!(f.state, f.input, f.out; rng = f.rng)   # M more sweeps, appended to out
+length(out.out_dp)
+```
+
+`JLD2` comes with the package. Calling `dpm!` on a chain that has run continues it and appends
+to `out`, so `burn` still counts from the first sweep. A save may not load after the package's
+types change; see [Upgrading](#upgrading).
+
+## Instruments
+
+The selection formula should contain at least one variable that is left out of the outcome
+formula: an instrument that moves treatment but not the outcomes. Without one, the selection
+covariances, and with them PATT and PATU, are identified only through the shape of the error
+distribution, and a mixture makes that weak. Expect slow mixing and wide intervals, and the same
+to a lesser degree with a weak instrument. Keep the intercept in both formulas: the collapsed
+move, on by default, needs it.
+
+## Predictions for one new unit
+
+```julia
+xbar, wbar = mean_covariates(f.input)
+gains = dpm_ate(rand_ppd(f.rng, f.out, f.input, xbar, wbar), f.input)
+quantile(gains.ate, [0.025, 0.5, 0.975])
+```
+
+`rand_ppd` draws the outcomes of one new unit at given covariates, and `dpm_ate` turns them into
+that unit's gain y1 − y0 on the y scale. The spread includes the unit's own errors and depends on
+σ23, which the data do not identify. The quantiles are predictive intervals for an individual,
+not intervals for an average effect. `rand_ppd` uses every saved draw, including the burn-in.
+
+## Warnings
+
+| Warning (start of the message) | From | What it means | What to do |
+|---|---|---|---|
+| `burnin_hold = :auto (500): the chain has run m sweeps, all within its first 500 (burnin_hold) held sweeps` | `dpm!` | The chain has not yet left burn-in. | Call `dpm!` again to continue it, and drop the sweeps the message names. |
+| `collapsed_move = :all: the chain has run m sweeps, all within the move's first 1000 (collapsed_adapt) adaptive sweeps` | `dpm!` | Same, for the move's adaptation. | Same. |
+| `effects: collapsed_move = :all adapts its proposal during the chain's first 1000 sweeps ... but burn = b keeps saved draws from sweep s on` | `effects` | Some kept draws are burn-in. The message may name the hold too. | Use the `burn` it prints. |
+| `burnin_hold = ... >= collapsed_adapt = ...: all of the collapsed move's proposal adaptation happens while the shared slopes and (m, tau2) are held` | `dpm_init` | The move tunes its proposal to the held state. The chain is valid. | Set `collapsed_adapt` above the hold length. |
+| `x% of units sit, on average, in clusters that are under 5% or over 95% treated` | `dpm!` (marginal) | The separated share is above 5%. Some effects rest on the prior. | Check the instrument's strength; read PATT and PATU with care. |
+| `the priors were built for slopes = :common but the sampler runs slopes = :cluster` | `dpm_init` (marginal) | The prior's outcome-slope scale was set for the other slope mode. | Build the priors with `setup_default_priors(raw; slopes = :cluster)` (or the mode you run). |
+| `Gaussian sampler requires J=1 (single component). Automatically setting J=1.` | `dpm_init` (gaussian) | Harmless: the one-component model resets J. | Pass `setup_default_priors(raw; J = 1)` to silence it. |
+| `setup_default_priors(ktot) is deprecated` | `setup_default_priors` | The old diffuse prior. | Use `setup_default_priors(raw)`. |
+
+Some settings stop with an `ArgumentError` instead. The collapsed move needs an intercept in both
+formulas: pass `collapsed_move = :none` to fit a model without one. An explicit `burnin_hold`
+above 0 needs `model = "marginal"`, `slopes = :common` and `hierarchical = true`. The learned Σ
+scale needs a diagonal R.
+
+## Samplers and options
+
+| `model` | Status |
+|---|---|
+| `"marginal"` | The recommended sampler: a collapsed Gibbs sampler (Neal's Algorithm 8) with the cluster coefficients integrated out of the label step. |
+| `"gaussian"` | One normal component (k = 1). A benchmark. |
+| `"blocked"` | Truncated stick-breaking with `J` components. A cross-check for effects; it mixes slowly over partitions, so do not use it for k. |
+| `"dpm"` | The original Pólya-urn sampler, superseded by `"marginal"`. Its new-cluster step is biased (`docs/sampler_review.md`, bug 2). It is still the default of `InputParams()`, so always set `model`. |
+| `"fmn"` | Finite mixture with `J` components. Legacy. |
+
+The `InputParams` fields below apply to `"marginal"`; `sigma_scale`, `collapsed_move`,
+`sigma23_step` and `ridge_block` also apply to `"gaussian"`. `src/gibbsinput.jl` documents each
+one.
+
+| Field | Default | What it does |
+|---|---|---|
+| `slopes` | `:common` | `:common` shares the covariate slopes across clusters; `:cluster` gives each cluster its own. |
+| `hierarchical` | `true` | Cluster intercepts a_j ~ N(m, diag τ²), with m and τ² learned. |
+| `sigma_scale` | `:hier` | Learns the scale r of the Σ prior. `:fixed` uses the prior's R as given. |
+| `collapsed_move` | `:all` | A Metropolis move of each cluster's intercepts and (σ12, σ13) with the latent data integrated out. `:outcome` leaves out the selection intercept; `:none` turns it off. |
+| `collapsed_adapt` | 1000 | Sweeps during which the move tunes its proposal. Burn-in. |
+| `collapsed_steps` | 1 | Move steps per cluster per sweep. |
+| `burnin_hold` | `:auto` | Holds the shared slopes and (m, τ²) at a one-cluster fit for the first 500 sweeps. Burn-in. `:auto` is 500 for `marginal` with `slopes = :common` and `hierarchical = true`, and 0 otherwise. |
+| `label_step` | `:r2` | The joint label-and-latent step. `:augmented` scores labels on the current latent data. |
+| `sigma23_step` | `false` | An extra slice-sampling step for σ23. |
+| `ridge_block` | `false` | Replaces the Σ update with a joint draw of the outcome coefficients, (σ12, σ13) and Ω = Var(y1, y0 \| d*). |
+
+Choose `slopes = :cluster` when you expect the covariate effects themselves, and so
+x'(β1 − β0), to differ between latent groups. With `:common` the clusters differ only in their
+intercepts and error covariances. `:cluster` has more parameters per cluster, runs without the
+burn-in hold, and is not covered by the coverage studies. Build its priors with
+`setup_default_priors(raw; slopes = :cluster)` and set `InputParams(slopes = :cluster)`.
+
+## Functions
+
+| Function | Purpose |
+|---|---|
+| `simulate_selection(n; scenario, rng)` | Simulated data with sample and population truth. Scenarios `:gaussian`, `:mixture`, `:skewed`, `:roy`, `:weak_iv`. |
+| `RawData(formula_y, formula_d, df)` | Data and formulas. |
+| `setup_default_priors(raw; slopes, r)` | The calibrated priors. `r = :auto` sets the Σ scale from the data. |
+| `InputParams(; kwargs...)` | Sampler settings. |
+| `dpm_init(raw, priors, params; rng)` | Initial state, input and empty output. |
+| `dpm!(state, input, out; rng)` | Runs M sweeps, or M more if the chain has run before. |
+| `effects(out, input; rng, burn)` | Per-draw PATE, PATT, PATU, SATT and SATU on the y scale. |
+| `effects_summary(effs)` | Mean, sd, quantiles, ESS and R-hat over one or more chains. |
+| `chain_diagnostics(outs, input; burn)` | R-hat and ESS for the ATE, k and α traces. |
+| `rhat(chains)`, `ess_bulk(chains)` | R-hat and ESS for any scalar traces, one vector per chain. |
+| `partition_summary(out; burn)` | Similarity matrix, point partition, posterior of k, separated share. Needs `latent_thin > 0`. |
+| `rand_ppd(rng, out, input, x, w)` | Predictive draws of a new unit's (d*, y1, y0), a 3 × S matrix on the sampler's scale. |
+| `dpm_ate(ynew, input)` | The new unit's gain y1 − y0 on the y scale. |
+| `generate_hedonic_data(n, seed)` | The older simulator, kept for old scripts and tests. |
 
 ## Testing
 
 ```julia
-# Run all tests
-include("test/runtests.jl")
-
+# sketch: not run
+using Pkg
+Pkg.test()
 ```
 
-## File Structure
+The full suite takes about six minutes, so it is not part of the README run.
+
+## Files
+
 ```
-├── examples
-│   └── hedonic_selection
-├── git_push_all.sh
+├── Project.toml
 ├── README.md
 ├── src
-│   ├── CausalMixtures.jl
-│   ├── dpm_blocked.jl
-│   ├── dpm_fmn.jl
-│   ├── dpm_gaussian.jl
-│   ├── dpm_gibbs.jl
-│   ├── dpm_init.jl            # Initialization functions
-│   ├── dpm_marginal.jl        # Design A sampler (model = "marginal")
-│   ├── dpm_ppd.jl             # rand_ppd(), dpm_ate()
-│   ├── gibbsinput.jl
-│   ├── gibbsout.jl
-│   ├── gibbsppd.jl
-│   ├── gibbsstate.jl
-│   ├── misc_functions.jl
-│   ├── sampler_functions.jl    # MCMC sampler helper functions
-│   └── simulation_utils.jl     # generate_hedonic_data(), setup_default_priors()
-└── test
-    ├── integration
-    │   └── test_hedonic_model.jl # integreation tests for working samplers
-    ├── runtests.jl             # run suite of unit tests + integration tests
-    ├── testCausalMixtures.jl
-    ├── testdpm_init.jl
-    ├── testgibbsinput.jl
-    ├── testgibbsout.jl
-    ├── testgibbsppd.jl
-    └── testgibbsstate.jl
+│   ├── CausalMixtures.jl       # module, includes and exports
+│   ├── gibbsinput.jl           # RawData, InputParams, priors, GibbsInput
+│   ├── gibbsstate.jl           # sampler state
+│   ├── gibbsout.jl             # saved draws (GibbsOut)
+│   ├── gibbsppd.jl             # TreatmentEffects
+│   ├── dpm_init.jl             # dpm_init, dpm!, warnings, dpm_dump!, dpm_load
+│   ├── dpm_marginal.jl         # the marginal sampler and the burn-in hold
+│   ├── dpm_gaussian.jl         # the one-component sampler
+│   ├── dpm_blocked.jl          # blocked Gibbs
+│   ├── dpm_gibbs.jl            # Pólya-urn Gibbs ("dpm")
+│   ├── dpm_fmn.jl              # finite mixture
+│   ├── sampler_functions.jl    # steps shared by the samplers
+│   ├── collapsed_move.jl       # the collapsed observed-data move
+│   ├── ridge_block.jl          # the ridge block
+│   ├── observed_data.jl        # observed-data likelihood, gold-standard sampler
+│   ├── effects.jl              # effects, effects_summary, partition_summary
+│   ├── diagnostics.jl          # rhat, ess_bulk, chain_diagnostics
+│   ├── dpm_ppd.jl              # rand_ppd, dpm_ate
+│   ├── prior_predictive.jl     # prior simulation, used for calibration and Geweke tests
+│   ├── simulate_selection.jl   # simulate_selection
+│   ├── simulation_utils.jl     # setup_default_priors, generate_hedonic_data
+│   └── misc_functions.jl
+├── test
+│   ├── runtests.jl             # the full suite
+│   ├── integration/            # end-to-end runs
+│   └── test*.jl                # unit tests, one file per topic
+├── bench                       # validation and timing scripts with their results
+└── docs
+    ├── model_and_computation.md  # the model, the priors and the sampler
+    └── ...                       # planning notes and briefs, kept for the record
 ```
 
-## Notes
+## Upgrading
 
-- **Always use `"blocked"` sampler** unless you need `"dpm"` flexibility
-- **ktot = length of parameter vector** (gamma + beta_1 + beta_0)
-- **PPD matrix is (3 × M)**: [selection, treated outcome, control outcome]
+Several defaults changed during the sampler rewrite, and each changes the output for a given
+seed. To reproduce older results, pass the old values:
+
+- `collapsed_move = :none`. The move became the default for `marginal` in Phase 6e and for
+  `gaussian` in Phase 6f.
+- `burnin_hold = 0`. The hold became the default in Phase 7. It also takes one draw from the
+  chain's generator for its fit.
+- `sigma_scale = :fixed`. The learned Σ scale became the default for `marginal` and `gaussian`
+  after Phase 6b.
+- `setup_default_priors(raw)` replaced `setup_default_priors(ktot)`, which still returns the old
+  diffuse prior with a deprecation warning.
+
+The `gaussian` model used to run formulas without an intercept by default. With the collapsed
+move on it now stops with an error; pass `collapsed_move = :none`.
+
+The keyword constructor sets the model-dependent defaults of `collapsed_move` and `sigma_scale`
+when it is called. Changing `params.model` afterwards does not update them. `burnin_hold = :auto`
+is resolved each time it is read, so it does follow a later change of `model`, `slopes` or
+`hierarchical`. For example, `p = InputParams(model = "dpm"); p.model = "marginal"` gets the hold
+but keeps `collapsed_move = :none`. The positional `InputParams(...)` constructors give
+`burnin_hold = 0`, and the forms with fewer than 17 arguments also give `collapsed_move = :none`.
+
+Saved objects. Phase 7 added the field `InputParams.burnin_hold`, so a `GibbsInput`, or anything
+holding one, saved by an earlier version no longer loads: `Serialization.deserialize` fails, and
+JLD2 returns a reconstructed type at best. Such a chain cannot be continued. Rebuild the input
+with `dpm_init` from the same data, priors and params, and run it again. Saved `GibbsOut` draws
+without the input are not affected. Saves made in Phase 7 before the field became
+`Union{Int64,Symbol}` still load, with their integer value, but a save holding
+`burnin_hold = :auto` cannot be read by an earlier version.
+
+Bench records. Records made before Phase 6e (marginal) or 6f (gaussian) ran without the move. The
+scripts with fully pinned settings (`bench/coverage.jl` with `move=none`,
+`bench/phase6a_prime_ar.jl`, `bench/phase6c.jl`) pin `collapsed_move = :none`; the older phase 4
+and 5 scripts do not, and no longer reproduce their records. Every bench script recorded before
+the hold became the default pins `burnin_hold = 0`; `bench/phase7_confirm.jl` sets it per arm.
