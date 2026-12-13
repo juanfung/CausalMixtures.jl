@@ -207,7 +207,7 @@ end
 end
 
 ## --------------------------------------------------------------------------- #
-## §3.6 / §3.9 (option D): the Heckman observed-data log-likelihood, as stated
+## §3.10: the Heckman observed-data log-likelihood, as stated
 function doc_obs_loglik(beta, S, X, W, y, d, idx)
     kz, kx = size(W, 2), size(X, 2)
     ll = 0.0
@@ -223,7 +223,7 @@ function doc_obs_loglik(beta, S, X, W, y, d, idx)
     end
     return ll
 end
-@testset "§3.9 obs_loglik = the Heckman likelihood" begin
+@testset "§3.10 obs_loglik = the Heckman likelihood" begin
     rng = Xoshiro(4)
     n, kz, kx = 40, 3, 2
     X = hcat(ones(n), randn(rng, n, kx - 1)); W = hcat(ones(n), randn(rng, n, kz - 1))
@@ -236,9 +236,9 @@ end
 end
 
 ## --------------------------------------------------------------------------- #
-## §3.9: the collapsed move's target = log N(a | m_I, V_I) + log N(delta | c, Omega / Psi11)
+## §3.10: the collapsed move's target = log N(a | m_I, V_I) + log N(delta | c, Omega / Psi11)
 ##       + sum_i obs_loglik_i, with Omega_j and everything outside the block held fixed
-@testset "§3.9 collapsed_logtarget = conditional prior x observed-data likelihood ($model, $mv)" for (model, mv) in
+@testset "§3.10 collapsed_logtarget = conditional prior x observed-data likelihood ($model, $mv)" for (model, mv) in
         (("marginal", :all), ("marginal", :outcome), ("gaussian", :all))
     st, input, _ = small_state(model = model, collapsed_move = mv, M = 20, burnin_hold = 0, collapsed_adapt = 0)
     rng = Xoshiro(6)
