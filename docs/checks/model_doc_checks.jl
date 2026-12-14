@@ -4,7 +4,7 @@
 #
 # Each closed form is written here AS THE DOCUMENT STATES IT (the `doc_*` functions), independently
 # of src/, and compared with the code on random inputs. The randomized checks use fixed seeds.
-# Sections refer to the document. Runs in about a minute.
+# Sections refer to the document. Runs in about a minute, including the review spot checks S1-S4.
 
 using Test, Random, LinearAlgebra, Statistics, Distributions, Logging
 using CausalMixtures
@@ -28,6 +28,20 @@ function small_state(; model = "marginal", slopes = :common, n = 80, M = 30, see
     raw = CM.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
     p = CM.InputParams(; M = M, scale_data = (true, true), verbose = false, model = model, slopes = slopes, kw...)
     pr = setup_default_priors(raw; J = model == "gaussian" ? 1 : 6, slopes = slopes)
+    rng = Xoshiro(seed)
+    st, input, out = with_logger(NullLogger()) do
+        CM.dpm!(CM.dpm_init(raw, pr, p; rng = rng)...; rng = rng)
+    end
+    return st, input, out
+end
+
+## the reviewers' variant (n = 60, J = 5, burnin_hold = 0), used by the spot checks S1-S4
+function small_state_rv(; model = "marginal", slopes = :common, n = 60, M = 20, seed = 3, J = 5, kw...)
+    data = generate_hedonic_data(n, seed)
+    raw = CM.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
+    p = CM.InputParams(; M = M, scale_data = (true, true), verbose = false, model = model, slopes = slopes,
+                       burnin_hold = 0, kw...)
+    pr = setup_default_priors(raw; J = J, slopes = slopes)
     rng = Xoshiro(seed)
     st, input, out = with_logger(NullLogger()) do
         CM.dpm!(CM.dpm_init(raw, pr, p; rng = rng)...; rng = rng)
@@ -162,10 +176,13 @@ end
 ## --------------------------------------------------------------------------- #
 ## §3.8: (m, tau2) | a, as stated (replayed with the same random stream)
 @testset "§3.8 update_hyper!: m | a, tau2 then tau2 | a, m" begin
-    for sl in (:common, :cluster)
+    ## the default mu_m = 0, and a nonzero mu_m so that the mu_m / V_m term is visible
+    for sl in (:common, :cluster), mu_set in (nothing, [0.7, -1.3, 2.1])
         st, input, _ = small_state(slopes = sl, M = 20, burnin_hold = 0)
         D = CM.DesignA(input)
         CM.sync_hyper!(st, D)
+        @test D.mu_m == zeros(3)
+        mu_set === nothing || (D.mu_m .= mu_set)
         h = st.state_hyper
         pos = D.cidx[D.icidx]
         occ = findall(>(0), st.state_dp.njs)
@@ -174,8 +191,9 @@ end
         tau2_old = copy(h.tau2)
         r1, r2 = Xoshiro(5), Xoshiro(5)
         CM.update_hyper!(r1, st, D)
-        mu_m, Vm, s2 = zeros(3), [0.25, 1.0, 1.0], [0.25, 1.0, 1.0]   # C3: V_m and s^2
-        @test D.mu_m == mu_m && D.Vm ≈ Vm && D.tau_shape == 3 && D.tau_scale ≈ 2 .* s2
+        mu_m = mu_set === nothing ? zeros(3) : mu_set
+        Vm, s2 = [0.25, 1.0, 1.0], [0.25, 1.0, 1.0]   # C3: V_m and s^2
+        @test D.Vm ≈ Vm && D.tau_shape == 3 && D.tau_scale ≈ 2 .* s2
         m = zeros(3)
         for l in 1:3
             P = 1 / Vm[l] + k / tau2_old[l]
@@ -368,5 +386,138 @@ end
     Ek = sum(pdf(g, a) * sum(a / (a + i - 1) for i in 1:n) for a in xs) * step(xs)
     @test abs(z(kk, Ek)) < 4.5
 end
+
+## --------------------------------------------------------------------------- #
+## Spot checks S1-S4 from the formula review (§3.2, §3.3 draw, §3.4, §3.10 adaptation)
+## ---------------------------------------------------------------------------
+## S1. §3.2 collapsed predictive, built from scratch as the document states it:
+## Q_{j,-i} = V_c^-1 + sum_{l in S_j \ i} H_l' Sigma^-1 H_l, r = V_c^-1 mu_c + sum H_l' Sigma^-1 z~_l,
+## mu = H_i Q^-1 r, S = Sigma + H_i Q^-1 H_i'; compared with the code's post_cache!/predictive!.
+## Plus a Monte Carlo check that this IS the predictive (beta ~ N(Q^-1 r, Q^-1), z = H beta + e).
+@testset "S1 §3.2 collapsed predictive (:$sl)" for sl in (:cluster, :common)
+    st, input, _ = small_state_rv(slopes = sl)
+    D = CM.DesignA(input); CM.sync_hyper!(st, D)
+    b = CM.global_slopes(st, D)
+    j = argmax(st.state_dp.njs)
+    mem = st.state_dp.members[j]
+    i = mem[1]; rest = mem[2:end]
+    Sig = st.state_theta[j].Sigma; Si = inv(Sig)
+    Hc(l) = CM.cluster_row(D.Wc, D.Xc, l)
+    zt(l) = collect(CM.ztilde(st, D, b, l))
+    Q = inv(D.Vc) + sum(Hc(l)' * Si * Hc(l) for l in rest)
+    r = inv(D.Vc) * D.mu_c + sum(Hc(l)' * Si * zt(l) for l in rest)
+    mu_doc = Hc(i) * (Q \ r); S_doc = Sig + Hc(i) * (Q \ Hc(i)')
+    st_ = CM.cluster_stats(st, D, b, rest)
+    pc = CM.post_cache!(CM.PostCache(length(D.cidx)), st_, D, Matrix(inv(Symmetric(Sig))))
+    S = zeros(3, 3)
+    mu = CM.predictive!(S, pc, Sig, D, i)
+    @test collect(mu) ≈ mu_doc rtol = 1e-9
+    @test S ≈ S_doc rtol = 1e-9
+    rng = Xoshiro(1); N = 200_000
+    C = cholesky(Symmetric(inv(Q))).L; Ls = cholesky(Symmetric(Sig)).L; m = Q \ r
+    Z = reduce(hcat, (Hc(i) * (m + C * randn(rng, length(m))) + Ls * randn(rng, 3) for _ in 1:N))
+    @test maximum(abs, vec(mean(Z, dims = 2)) - mu_doc) < 0.02
+    @test maximum(abs, cov(Z') - S_doc) < 0.03
+end
+
+## ---------------------------------------------------------------------------
+## S2. §3.3 step 4 (r2_draw): z~_d ~ N(mu_d + S_do/S_oo (y - mu_o), S_dd - S_do^2/S_oo) truncated at -g,
+## then y_miss | (z~_d, y) the normal conditional of N3(mu, S). Moments by Monte Carlo vs theory.
+@testset "S2 §3.3 R2 latent draw, d = $d" for d in (0, 1)
+    rng = Xoshiro(10 + d)
+    A = randn(rng, 3, 3); S = A * A' + 0.5I
+    mu = (0.3, -0.2, 0.5); y = 0.4; g = 0.25
+    o, mi = d == 1 ? (2, 3) : (3, 2)
+    cm = mu[1] + S[1, o] / S[o, o] * (y - mu[o]); cv = S[1, 1] - S[1, o]^2 / S[o, o]
+    T = d == 1 ? truncated(Normal(cm, sqrt(cv)), -g, Inf) : truncated(Normal(cm, sqrt(cv)), -Inf, -g)
+    ## y_miss | (z_d, z_o) = a + k1 z_d, variance v
+    I2 = [1, o]
+    K = S[mi, I2]' / S[I2, I2]
+    v = S[mi, mi] - (K * S[I2, mi])[1]
+    a0 = mu[mi] - K[1] * mu[1] + K[2] * (y - mu[o])
+    Ezm = a0 + K[1] * mean(T); Vzm = v + K[1]^2 * var(T); Czd = K[1] * var(T)
+    N = 400_000
+    D = [CM.r2_draw(rng, mu, S, y, d, g) for _ in 1:N]
+    zd = first.(D); zo = [x[o] for x in D]; zm = [x[mi] for x in D]
+    @test all(zo .== y)
+    @test all(d == 1 ? zd .> -g : zd .< -g)
+    se(x) = std(x) / sqrt(N)
+    @test abs(mean(zd) - mean(T)) < 5se(zd)
+    @test abs(mean(zm) - Ezm) < 5se(zm)
+    @test abs(var(zm) - Vzm) < 0.01 * Vzm
+    @test abs(cov(zd, zm) - Czd) < 0.01 * abs(Czd) + 5e-3
+end
+
+## ---------------------------------------------------------------------------
+## S3. §3.4 Sigma_j ~ IW(rho + n_j, rho R + sum e e') restricted, R with the current r: replay the RNG.
+## And §3.4 b ~ N(P^-1 s, P^-1) with P, s as stated (built per unit, not per cluster), replayed.
+@testset "S3 §3.4 Sigma_j and b full conditionals (replay)" begin
+    st, input, _ = small_state_rv()
+    rho = input.priors.prior_theta.prior_Sigma.rho
+    R = copy(input.priors.prior_theta.prior_Sigma.R); R[2, 2], R[3, 3] = st.state_hyper.r
+    X, W = input.data.X, input.data.W; sd = st.state_data
+    st2 = deepcopy(st)
+    r1, r2 = Xoshiro(77), Xoshiro(77)
+    CM.update_marginal_sigmas!(r1, st, input)
+    for j in 1:st2.state_dp.J
+        th = st2.state_theta[j]
+        U = rho .* R
+        for i in st2.state_dp.members[j]
+            md, m1, m0 = CM.unit_mean(X, W, th.beta, i)
+            e = [sd.dstar[i] - md, sd.y1[i] - m1, sd.y0[i] - m0]
+            U += e * e'
+        end
+        @test st.state_theta[j].Sigma ≈ NobileWishart(r2, rho + length(st2.state_dp.members[j]), U)
+    end
+    ## b
+    st3 = deepcopy(st)
+    D = CM.DesignA(input); CM.sync_hyper!(st3, D)
+    pb = input.priors.prior_theta.prior_beta
+    gidx, cidx = D.gidx, D.cidx
+    Vg = pb.Vcov[gidx, gidx]
+    P = inv(Vg); s = inv(Vg) * pb.mu[gidx]
+    for i in 1:input.dims.n
+        j = st3.state_dp.labels[i]
+        th = st3.state_theta[j]; Si = inv(th.Sigma)
+        Hfull = CM.cluster_row(W, X, i)
+        Hg = Hfull[:, gidx]; Hcb = Hfull[:, cidx]
+        z = [sd.dstar[i], sd.y1[i], sd.y0[i]]
+        P += Hg' * Si * Hg
+        s += Hg' * Si * (z - Hcb * th.beta[cidx])
+    end
+    r1, r2 = Xoshiro(78), Xoshiro(78)
+    CM.update_global_slopes!(r1, st3, D)
+    C = cholesky(Symmetric(P))
+    bdoc = C \ s + C.U \ randn(r2, length(s))
+    @test st3.state_theta[1].beta[gidx] ≈ bdoc rtol = 1e-8
+end
+
+## ---------------------------------------------------------------------------
+## S4. §3.10 adaptation recursion: log lambda += t^-0.6 (min(1, ratio) - 0.30), and the proposal
+## covariance lambda^2 (n_j Cinv + P_prior)^-1, replayed on one cluster at an adaptive non-Hessian sweep.
+@testset "S4 §3.10 Robbins-Monro step and proposal" begin
+    st, input, _ = small_state_rv(collapsed_move = :all, collapsed_adapt = 10_000)
+    D = CM.DesignA(input); CM.sync_hyper!(st, D)
+    ca = st.state_sampler.collapsed
+    rp = CM.RidgePrior(PriorSigma(input.priors.prior_theta.prior_Sigma.rho, CM.sigma_R(st, input)))
+    j = argmax(st.state_dp.njs)
+    blk = CM.collapsed_block(st, input, j, D, rp)
+    lam0, t0 = ca.lambda, ca.nrm; Cinv = copy(ca.Cinv)
+    nj = length(blk.idx)
+    th = CM.collapsed_theta(blk)
+    Pprior = cat(inv(Matrix(Diagonal(diag(D.Vc)[D.icidx]))), rp.Psi11 .* inv(CM.sigma_delta_omega(st.state_theta[j].Sigma)[2]); dims = (1, 2))
+    Sprop = lam0^2 * inv(nj .* Cinv + Pprior)
+    U = cholesky(Symmetric(nj .* Cinv + Pprior)).U
+    r2 = Xoshiro(5)
+    tp = th .+ lam0 .* (U \ randn(r2, length(th)))
+    @test U' * U ≈ nj .* Cinv + Pprior
+    la = CM.collapsed_logtarget(blk, tp, input) - CM.collapsed_logtarget(blk, th, input)
+    acc = log(rand(r2)) < la
+    lam_doc = exp(log(lam0) + (t0 + 1)^(-0.6) * (min(1.0, exp(la)) - 0.30))
+    CM.collapsed_cluster!(Xoshiro(5), st, input, blk, ca, true, false)
+    @test ca.lambda ≈ lam_doc rtol = 1e-12
+    @test ca.nrm == t0 + 1
+end
+
 
 end # testset
