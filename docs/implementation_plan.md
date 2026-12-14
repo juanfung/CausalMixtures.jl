@@ -1,5 +1,9 @@
 # CausalMixtures Implementation Plan
 
+> Historical: the rewrite plan as of November 2026. Most of it is done. For what was built and what was
+> learned, see `docs/COORDINATOR_HANDOFF.md` §4 and `bench/phase*.md`; for the method, see
+> `docs/model_and_computation.md`.
+
 *CausalMixtures.jl · implementation plan · v2 · updated Nov 21, 2026 (progress table updated Nov 27, 2026)*
 
 > Copied from the claude.ai artifact <https://claude.ai/artifact/D95pcHqUCeSUAyH7pPzbkG>.

@@ -1,5 +1,9 @@
 # Prior calibration (Phase 2)
 
+> Historical record of the Phase 2 prior calibration (November 2026). The calibrated prior C3 is the
+> default. For the current priors, including the learned Σ scale and the hierarchical intercepts, see
+> `docs/model_and_computation.md` §2.
+
 Analysis only: `setup_default_priors` is unchanged. Reproduce with
 
 ```

@@ -3,6 +3,9 @@
 
 # CausalMixtures Sampler Math
 
+> Historical: the November 2026 review of the original samplers that started the rewrite. Its bug list
+> drove Phases 1–4. For the samplers as implemented now, see `docs/model_and_computation.md`.
+
 The model as coded, what each sampler is, the math errors, and a design for a fast marginal sampler. **Status (Nov 21):** Phases 0–2 of the [implementation plan](https://claude.ai/artifact/D95pcHqUCeSUAyH7pPzbkG) are done on branch `sampler-rewrite`. Progress and Phase 2 findings are in §13, and the full bug list with fix status is in Appendix A.
 
 ## §00 Your answers, and what follows
