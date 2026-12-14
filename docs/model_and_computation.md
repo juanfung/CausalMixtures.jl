@@ -535,8 +535,8 @@ Line numbers are for commit `da3d541`. "Unit test" names the test set that cover
 - Fan, Y. & Park, S. S. (2010). Sharp bounds on the distribution of treatment effects and their statistical inference. *Econometric Theory* 26(3), 931–951. doi:10.1017/S0266466609990168
 - Geweke, J. (2004). Getting it right: joint distribution tests of posterior simulators. *Journal of the American Statistical Association* 99(467), 799–804. doi:10.1198/016214504000001132
 - Geyer, C. J. (1992). Practical Markov chain Monte Carlo. *Statistical Science* 7(4), 473–483. doi:10.1214/ss/1177011137
-- Haario, H., Saksman, E. & Tamminen, J. (2001). An adaptive Metropolis algorithm. *Bernoulli* 7(2), 223–242. doi:10.2307/3318737 [verify: last page; sources tried: Crossref (first page only), the JSTOR stable page via the DOI (blocks automated access)]
-- Heckman, J. J. (1979). Sample selection bias as a specification error. *Econometrica* 47(1), 153–161. doi:10.2307/1912352 [verify: last page; sources tried: Crossref (first page only), the JSTOR stable page via the DOI (blocks automated access)]
+- Haario, H., Saksman, E. & Tamminen, J. (2001). An adaptive Metropolis algorithm. *Bernoulli* 7(2), 223–242. doi:10.2307/3318737
+- Heckman, J. J. (1979). Sample selection bias as a specification error. *Econometrica* 47(1), 153–161. doi:10.2307/1912352 [verify: last page 161 or 162; RePEc lists 153–161, the Econometric Society 153–162]
 - Ishwaran, H. & James, L. F. (2001). Gibbs sampling methods for stick-breaking priors. *Journal of the American Statistical Association* 96(453), 161–173. doi:10.1198/016214501750332758
 - Makarov, G. D. (1982). Estimates for the distribution function of a sum of two random variables when the marginal distributions are fixed. *Theory of Probability and Its Applications* 26(4), 803–806. doi:10.1137/1126086 (Russian original 1981)
 - Neal, R. M. (2000). Markov chain sampling methods for Dirichlet process mixture models. *Journal of Computational and Graphical Statistics* 9(2), 249–265. doi:10.1080/10618600.2000.10474879

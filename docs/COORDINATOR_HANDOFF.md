@@ -17,8 +17,8 @@ You are the **coordinator** for the sampler rewrite of CausalMixtures.jl. You ru
 The user follows along from their phone, using Remote Control (`/rc`). Keep your end-of-phase reports short, structured and decision-oriented.
 
 **Before you start:**
-1. Use the Artifact tool (`read` action) to read the two companion pages: the plan at https://claude.ai/artifact/D95pcHqUCeSUAyH7pPzbkG, and the math document at https://claude.ai/artifact/D7LBHzy5uXxo6q9teqnWoU. The math document's `.md` source is attached to it as `model_and_computation.md`.
-2. Skim `docs/implementation_plan.md`, `docs/sampler_review.md` and the `bench/phase*.md` write-ups.
+1. Read `docs/model_and_computation.md` (v1.0, the current account of the model, priors, samplers and validation; its formulas are checked against the code by `docs/checks/model_doc_checks.jl`) and the README. The claude.ai companion pages (plan, math draft v0.2) are historical.
+2. Skim the `bench/phase*.md` write-ups. `docs/implementation_plan.md`, `docs/sampler_review.md` and `docs/priors.md` are historical.
 
 ---
 
@@ -41,10 +41,11 @@ with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
 | What | Where |
 |---|---|
 | Code | `src/`. Design A sampler: `src/dpm_marginal.jl` (`model = "marginal"`). Shared steps: `src/sampler_functions.jl`. Observed-data likelihood and gold standard: `src/observed_data.jl`. Prior simulator: `src/prior_predictive.jl`. Simulation: `src/simulation_utils.jl` (`simulate_selection`). Effects: `effects()` and `partition_summary()`. Diagnostics: `rhat`, `ess_bulk`, `chain_diagnostics`. |
-| Tests | `test/runtests.jl`, about 2,570 tests in about 3 minutes. Geweke harness: `test/GewekeHarness.jl`; the long runs are opt-in with `CM_GEWEKE=1`. Long recovery tests: `CM_LONG=1`. |
+| Tests | `test/runtests.jl`, about 3,140 tests in about 6 minutes. Geweke harness: `test/GewekeHarness.jl`; the long runs are opt-in with `CM_GEWEKE=1`. Long recovery tests: `CM_LONG=1`. |
 | Benchmarks and write-ups | `bench/phase*.md`, one per phase, with the evidence. Coverage harness: `bench/coverage.jl` (resumable, process shards) and `bench/coverage_summary.jl`. Tier 1 results: `bench/phase6b.md` and `bench/coverage_tier1_summary.md`. |
-| Plans and reviews | `docs/implementation_plan.md` (repo copy of the plan page), `docs/sampler_review.md` (original math review and bug list, Appendix A), `docs/priors.md` (Phase 2). |
-| Companion pages | Plan: https://claude.ai/artifact/D95pcHqUCeSUAyH7pPzbkG. Math document draft: https://claude.ai/artifact/D7LBHzy5uXxo6q9teqnWoU. Original math review: https://claude.ai/artifact/3koW6iaGsEvZiLYDH4RH8b. |
+| Method | `docs/model_and_computation.md` (v1.0; code map and defaults in its appendices; checks in `docs/checks/model_doc_checks.jl`). |
+| Plans and reviews (historical) | `docs/implementation_plan.md` (repo copy of the plan page), `docs/sampler_review.md` (original math review and bug list, Appendix A), `docs/priors.md` (Phase 2). Briefs: `docs/briefs/`. |
+| Companion pages (historical) | Plan: https://claude.ai/artifact/D95pcHqUCeSUAyH7pPzbkG. Math document draft v0.2: https://claude.ai/artifact/D7LBHzy5uXxo6q9teqnWoU. Original math review: https://claude.ai/artifact/3koW6iaGsEvZiLYDH4RH8b. |
 
 **Git:** work on `sampler-rewrite`. Make small commits, each with its test. The **user pushes**; you don't. The old cloud session's branch `claude/repo-readme-review-8cvd5u` is unused.
 
@@ -78,6 +79,7 @@ with $d_i=1(d_i^*>0)$ and $y_i=d_iy_{1i}+(1-d_i)y_{0i}$.
 | 6f | (2026-12-04, `bench/phase6f.md`) **`:all` is now the `gaussian` default too** (user approved, incl. the no-intercept error). Rule: bottleneck-ESS per second vs off ≥ 1 in every family: base 1.88, z3 (strong IV) 1.43, `simulate_selection` n = 500 1.37, n = 2000 1.65 (CI lower bounds > 1.1); time ×2.0–2.5. Geweke gaussian `:all` (500k; R3, ridge, 20 steps at 200k) passes. Full suite 2857 pass. Also `test_auto_scale.jl` fixed (pinned `:fixed`; broke at 942ecdb). Next: Phase 7 (`docs/briefs/phase7_brief.md`), mixture n = 2000 mixing, diagnosis first. |
 | 7 stage 1 | (2026-12-05, `bench/phase7_diag.md`) Diagnosis of mixture n = 2000 stuck chains (188 chains replayed bit for bit). 37 stuck reps = 21 slow (partition-borne variance; a partition move would gain ≤ ~2×) + 16 trapped. Trap is not a genuine mode (no lasting re-entry), comes from the early transient, in two kinds: inflated-scale lock (5/15) and d-sorted partition (10/15). **F6, holding (b, m, τ²) at a one-cluster fit for sweeps 1–500, removes persistent traps (7 → 0 of 56 chains; stuck 11 → 3 of 14 trapped reps; p ≈ 0.01)**; expected overall stuck 37% → ~25%. Pending the user: F6 as default; slow mixing: compare a partition move against 2× M first. |
 | 7 stage 6 | (2026-12-06, brief `docs/briefs/phase7_flip_brief.md`, part A; evidence `bench/phase7_confirm.md`) **The burn-in hold (F6) is the `marginal` default.** `InputParams.burnin_hold::Union{Int64,Symbol}`, keyword default `:auto`; `hold_sweeps(p)`, its only reader, resolves `:auto` on every read to `AUTO_HOLD = 500` for `marginal` + `:common` + hierarchical and to 0 otherwise. Positional constructors (incl. the 3-argument form) give 0. An explicit Int > 0 out of scope still throws; `:auto` follows a later change of `model`/`slopes`/`hierarchical` and never throws (unlike `sigma_scale`, `collapsed_move`). Warnings print e.g. `burnin_hold = :auto (500)`. Every marginal `:common` hierarchical seed's output changes; the old bench scripts pin `burnin_hold = 0`. Saves made with Phase 7's Int64 field still load (checked with Serialization and JLD2; the brief expected they would not). Tests: `test_burnin_hold.jl` 277 pass; full suite 3136 pass, 0 fail (5.0 min wall on a shared machine, not a timing). Pins of `burnin_hold = 0` in existing tests: the 6e move-warning testset, the effects y-scale test, the sigma-scale r-wiring run. Checks (`bench/phase7_stage6.md`): B1, the hold costs 1–2% per chain; B2, the hold plus 2× M leaves 4 of the 28 F-stuck n = 2000 reps stuck (bar 14; vs L p = 0.75), so the README now advises about 2× the sweeps at n ≈ 2000. |
+| docs v1 | (2026-12-14, brief `docs/briefs/docs_v1_brief.md`) `docs/model_and_computation.md` v1.0: v0.2 committed verbatim (`da3d541`), then rewritten against the code (every formula cited; code map pinned to `da3d541`; defaults table generated from Julia); `docs/checks/model_doc_checks.jl` checks the stated formulas against the code (1208 pass, about 1 min); references checked on Crossref with DOIs; renders with quarto and pandoc. README rewritten: recommended workflow with `model = "marginal"` set explicitly, warnings table, run-length and R-hat guidance, dated upgrade notes; every block runs (about 2 min). Three reviews (formulas, references/validation/style, README), all fixes applied. The user's style requirement (plain, not AI-sounding) is in the brief. |
 
 ---
 
@@ -174,7 +176,8 @@ Report ESS per 1000 draws for PATE/PATT/PATU, the share of replications with R-h
 - **Coverage tiers 2–4:** misspecified scenarios (`:skewed`, `:roy`), realistic spot checks and weak IV. Estimated 13+ hours in total, less if D speeds mixing up.
 - **Minor:** a weaker $r$ hyperprior to trim the n = 500 tails.
 - **Gains tools:** the $\sigma_{23}$ sensitivity tool plus Fréchet–Makarov bounds (the bounds formula is marked **[verify]** in the math document).
-- **Finalize documentation:** commit the math document as `docs/model_and_computation.md`, resolve its **[verify]** items (IW partition degrees of freedom, now confirmed by Phase 4f as $\nu_\Omega=\rho$; the Makarov bounds; reference page numbers), update it with everything since v0.2 (R2 shift, R3 result, hierarchical intercepts, learned Σ scale, 4e/4f/5b findings, option D), and rewrite the README workflow.
+- **Finalize documentation:** ✅ done 2026-12-14 (docs v1; see the history row). Left: Heckman 1979's last page (161 or 162).
+- **Code fixes (user approved 2026-12-14, after the docs):** `InputParams()` defaults to `model = "marginal"` with `scale_data = (true, true)`; plus the issues the docs phase found: `dpm_combine_outputs` drops `out_hyper`/`out_sep`/`out_r`, sorts batch keys as strings and mutates its first batch; `dpm_load` not exported; `dpm_dump!` runs M more sweeps after saving; `rand_ppd` has no `burn`; `fmn` never updates α; the no-intercept error at `src/dpm_marginal.jl:94-95` reads as if one setting suffices (all three of `collapsed_move = :none`, `slopes = :cluster`, `hierarchical = false` are needed). Effects approximate G′ by n_g0 G0 draws (documented, §4.1; a candidate improvement).
 - **Roadmap:** `model = "did"`, and option B (B is expected to fail for the same reason as A, but the user wants it kept).
 
 ---
