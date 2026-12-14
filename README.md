@@ -50,7 +50,6 @@ params = InputParams(
 )
 ```
 
-The default priors are set on the standardized scale, so keep `scale_data = (true, true)`.
 `latent_thin > 0` is needed for SATT, SATU and `partition_summary`. Leave the other fields at
 their defaults; they are listed under [Samplers and options](#samplers-and-options).
 
@@ -73,15 +72,15 @@ One chain takes about 10 seconds on a laptop.
 burn = length(fits[1].out.out_dp) ÷ 4   # 500 saved draws, the first 1500 sweeps
 ```
 
-`burn` counts saved draws, so it drops the first `burn * thin` sweeps. It must cover the larger
-of `collapsed_adapt` (1000 sweeps) and the burn-in hold (500 sweeps). During those sweeps the
-collapsed move tunes its proposal and the shared slopes are held at a one-cluster fit, so they
-are not draws from the posterior. `effects` warns when `burn` is too small.
+`burn` counts saved draws, so it drops the first `burn * thin` sweeps. Under the defaults, drop
+at least the first 1000 sweeps. The collapsed move tunes its proposal during sweeps 1–1000, and
+the shared slopes are held at a one-cluster fit during sweeps 1–500. Neither window gives draws
+from the posterior. `effects` warns when `burn` is too small.
 
-The simulation studies at n = 500 used four chains of 6000 sweeps. At n ≈ 2000 the
-partition mixes more slowly: run about twice as long (`M = 12000`, `thin = 6`, drop the first
-quarter) and check R-hat (`bench/phase7_fl_summary.md`). A sweep there costs about four times as
-much as at n = 500.
+Start with `M = 6000` at n ≈ 500, as the simulation studies did, and double it until the
+estimands pass the checks under [Diagnostics](#diagnostics). At n ≈ 2000 the partition mixes more
+slowly: start at about twice that (`M = 12000`, `thin = 6`, drop the first quarter;
+`bench/phase7_fl_summary.md`). A sweep there costs about four times as much as at n = 500.
 
 ### Treatment effects
 
@@ -120,11 +119,21 @@ ps = partition_summary(fits[1].out; burn = burn * params.thin ÷ params.latent_t
 sort(collect(ps.k))   # posterior of the number of clusters, chain 1
 ```
 
-R-hat is the rank-normalized split R-hat of Vehtari et al. (2021). Below 1.01 the chains agree.
-Above 1.1 they do not: run longer. Aim for a bulk ESS of a few hundred for each estimand you
-report. `chain_diagnostics` gives R-hat and ESS for the number of clusters k and for α. The
-separated share is the share of units in clusters under 5% or over 95% treated,
-where one of the two outcomes rests mostly on the prior; `dpm!` warns when it is above 5%.
+R-hat is the rank-normalized split R-hat of Vehtari et al. (2021). An R-hat below 1.01 with a
+bulk ESS of a few hundred is good. Above 1.1 the chains clearly disagree. Otherwise, or when the
+ESS is low, continue every chain and set `burn` to a quarter of the saved draws again:
+
+```julia
+for f in fits
+    dpm!(f.state, f.input, f.out; rng = f.rng)   # M more sweeps, appended to f.out
+end
+burn = length(fits[1].out.out_dp) ÷ 4
+```
+
+Then rerun `effects` and the checks. `chain_diagnostics` gives R-hat and ESS for the number of
+clusters k and for α. The separated share is the share of units in clusters under 5% or over 95%
+treated, where one of the two outcomes rests mostly on the prior; `dpm!` warns when it is above
+5%.
 
 ### Saving, loading and continuing
 
@@ -138,9 +147,9 @@ state, input, out = dpm!(f.state, f.input, f.out; rng = f.rng)   # M more sweeps
 length(out.out_dp)
 ```
 
-`JLD2` comes with the package. Calling `dpm!` on a chain that has run continues it and appends
-to `out`, so `burn` still counts from the first sweep. A save may not load after the package's
-types change; see [Upgrading](#upgrading).
+`using CausalMixtures` also loads `JLD2`. Calling `dpm!` on a chain that has run continues it and
+appends to `out`, so `burn` still counts from the first sweep. A save may not load after the
+package's types change; see [Upgrading](#upgrading).
 
 ## Formulas and instruments
 
@@ -148,8 +157,13 @@ The selection formula should contain at least one variable that is left out of t
 formula: an instrument that moves treatment but not the outcomes. Without one, the selection
 covariances, and with them PATT and PATU, are identified only through the shape of the error
 distribution, and a mixture makes that weak. Expect slow mixing and wide intervals, and the same
-to a lesser degree with a weak instrument. Keep the intercept in both formulas: the collapsed
-move, on by default, needs it.
+to a lesser degree with a weak instrument.
+
+Keep the intercept in both formulas. The defaults need it: the collapsed move, the shared slopes
+and the hierarchical intercepts. To fit formulas without one, pass `collapsed_move = :none`,
+`slopes = :cluster` and `hierarchical = false`, with priors from
+`setup_default_priors(raw; slopes = :cluster)`; for `"gaussian"`, `collapsed_move = :none` is
+enough.
 
 ## Predictions for one new unit
 
@@ -160,9 +174,12 @@ quantile(gains.ate, [0.025, 0.5, 0.975])
 ```
 
 `rand_ppd` draws the outcomes of one new unit at given covariates, and `dpm_ate` turns them into
-that unit's gain y1 − y0 on the y scale. The spread includes the unit's own errors and depends on
-σ23, which the data do not identify. The quantiles are predictive intervals for an individual,
-not intervals for an average effect. `rand_ppd` uses every saved draw, including the burn-in.
+that unit's gain y1 − y0 on the y scale. The covariates are on the sampler's scale, which is
+standardized when `scale_data` is set; `mean_covariates` gives the average unit. The spread
+includes the unit's own errors and depends on σ23, which the data do not identify. The quantiles
+are predictive intervals for an individual, not intervals for an average effect. `rand_ppd` uses
+every saved draw, including the burn-in, so use a chain long enough that the burn-in is a small
+share of it.
 
 ## Warnings
 
@@ -172,13 +189,13 @@ not intervals for an average effect. `rand_ppd` uses every saved draw, including
 | `collapsed_move = :all: the chain has run m sweeps, all within the move's first 1000 (collapsed_adapt) adaptive sweeps` | `dpm!` | Same, for the move's adaptation. | Same. |
 | `effects: collapsed_move = :all adapts its proposal during the chain's first 1000 sweeps ... but burn = b keeps saved draws from sweep s on` | `effects` | Some kept draws are burn-in. The message may name the hold too. | Use the `burn` it prints. |
 | `burnin_hold = ... >= collapsed_adapt = ...: all of the collapsed move's proposal adaptation happens while the shared slopes and (m, tau2) are held` | `dpm_init` | The move tunes its proposal to the held state. The chain is valid. | Set `collapsed_adapt` above the hold length. |
-| `x% of units sit, on average, in clusters that are under 5% or over 95% treated` | `dpm!` (marginal) | The separated share is above 5%. Some effects rest on the prior. | Check the instrument's strength; read PATT and PATU with care. |
+| `x% of units sit, on average, in clusters that are under 5% or over 95% treated` | `dpm!` (marginal) | The separated share is above 5%. | PATT and PATU then lean on the prior. Say so when you report them, or use a stronger instrument. |
 | `the priors were built for slopes = :common but the sampler runs slopes = :cluster` | `dpm_init` (marginal) | The prior's outcome-slope scale was set for the other slope mode. | Build the priors with `setup_default_priors(raw; slopes = :cluster)` (or the mode you run). |
 | `Gaussian sampler requires J=1 (single component). Automatically setting J=1.` | `dpm_init` (gaussian) | Harmless: the one-component model resets J. | Pass `setup_default_priors(raw; J = 1)` to silence it. |
 | `setup_default_priors(ktot) is deprecated` | `setup_default_priors` | The old diffuse prior. | Use `setup_default_priors(raw)`. |
 
-Some settings stop with an `ArgumentError` instead. The collapsed move needs an intercept in both
-formulas: pass `collapsed_move = :none` to fit a model without one. An explicit `burnin_hold`
+Some settings stop with an `ArgumentError` instead. Formulas without an intercept need the
+settings given under [Formulas and instruments](#formulas-and-instruments). An explicit `burnin_hold`
 above 0 needs `model = "marginal"`, `slopes = :common` and `hierarchical = true`. The learned Σ
 scale needs a diagonal R.
 
@@ -221,7 +238,7 @@ burn-in hold, and is not covered by the coverage studies. Build its priors with
 |---|---|
 | `simulate_selection(n; scenario, rng)` | Simulated data with sample and population truth. Scenarios `:gaussian`, `:mixture`, `:skewed`, `:roy`, `:weak_iv`. |
 | `RawData(formula_y, formula_d, df)` | Data and formulas. |
-| `setup_default_priors(raw; slopes, r)` | The calibrated priors. `r = :auto` sets the Σ scale from the data. |
+| `setup_default_priors(raw; slopes, r)` | The calibrated priors. `r = :auto` sets the Σ scale from the data under `sigma_scale = :fixed`; under the default `:hier` it only sets r's starting value. |
 | `InputParams(; kwargs...)` | Sampler settings. |
 | `dpm_init(raw, priors, params; rng)` | Initial state, input and empty output. |
 | `dpm!(state, input, out; rng)` | Runs M sweeps, or M more if the chain has run before. |
@@ -242,7 +259,7 @@ using Pkg
 Pkg.test()
 ```
 
-The full suite takes about six minutes, so it is not part of the README run.
+The full suite takes about six minutes.
 
 ## Files
 
@@ -287,12 +304,12 @@ The full suite takes about six minutes, so it is not part of the README run.
 Several defaults changed during the sampler rewrite, and each changes the output for a given
 seed. To reproduce older results, pass the old values:
 
-- `collapsed_move = :none`. The move became the default for `marginal` in Phase 6e and for
-  `gaussian` in Phase 6f.
-- `burnin_hold = 0`. The hold became the default in Phase 7. It also takes one draw from the
-  chain's generator for its fit.
-- `sigma_scale = :fixed`. The learned Σ scale became the default for `marginal` and `gaussian`
-  after Phase 6b.
+- `collapsed_move = :none`. The move became the default for `marginal` on 2026-12-03
+  (`ba3efdc`) and for `gaussian` on 2026-12-04 (`abc4192`).
+- `burnin_hold = 0`. The hold became the default on 2026-12-06 (`a9de8c6`). It also takes one
+  draw from the chain's generator for its fit.
+- `sigma_scale = :fixed`. The learned Σ scale became the default for `marginal` and `gaussian` on
+  2026-11-27 (`942ecdb`).
 - `setup_default_priors(raw)` replaced `setup_default_priors(ktot)`, which still returns the old
   diffuse prior with a deprecation warning.
 
@@ -306,16 +323,16 @@ is resolved each time it is read, so it does follow a later change of `model`, `
 but keeps `collapsed_move = :none`. The positional `InputParams(...)` constructors give
 `burnin_hold = 0`, and the forms with fewer than 17 arguments also give `collapsed_move = :none`.
 
-Saved objects. Phase 7 added the field `InputParams.burnin_hold`, so a `GibbsInput`, or anything
-holding one, saved by an earlier version no longer loads: `Serialization.deserialize` fails, and
-JLD2 returns a reconstructed type at best. Such a chain cannot be continued. Rebuild the input
-with `dpm_init` from the same data, priors and params, and run it again. Saved `GibbsOut` draws
-without the input are not affected. Saves made in Phase 7 before the field became
-`Union{Int64,Symbol}` still load, with their integer value, but a save holding
-`burnin_hold = :auto` cannot be read by an earlier version.
+Saved objects. The field `InputParams.burnin_hold` was added on 2026-12-06 (`c4d1ab7`), so a
+`GibbsInput`, or anything holding one, saved before then no longer loads:
+`Serialization.deserialize` fails, and JLD2 returns a reconstructed type at best. Such a chain
+cannot be continued. Rebuild the input with `dpm_init` from the same data, priors and params, and
+run it again. Saved `GibbsOut` draws without the input are not affected. Saves made between
+`c4d1ab7` and `a9de8c6`, when the field was an `Int64`, still load with their integer value, but
+a save holding `burnin_hold = :auto` cannot be read by an earlier version.
 
-Bench records. Records made before Phase 6e (marginal) or 6f (gaussian) ran without the move. The
-scripts with fully pinned settings (`bench/coverage.jl` with `move=none`,
+Bench records. Records made before the move became the default (2026-12-03 for marginal,
+2026-12-04 for gaussian) ran without it. The scripts with fully pinned settings (`bench/coverage.jl` with `move=none`,
 `bench/phase6a_prime_ar.jl`, `bench/phase6c.jl`) pin `collapsed_move = :none`; the older phase 4
 and 5 scripts do not, and no longer reproduce their records. Every bench script recorded before
 the hold became the default pins `burnin_hold = 0`; `bench/phase7_confirm.jl` sets it per arm.
