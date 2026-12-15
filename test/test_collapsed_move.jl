@@ -303,6 +303,35 @@ end
     @test st.state_sampler.collapsed.Cinv == Matrix(1.0I, 4, 4)
 end
 
+@testset "marginal without an intercept: one message names every setting that needs one" begin
+    data = generate_hedonic_data(30, 1)
+    ## no intercept in the outcome formula, then none in the selection formula
+    for raw0 in (CMC.RawData(CMC.StatsModels.@formula(Y_obs ~ 0 + X), data.formulas.formula_d, data.df),
+                 CMC.RawData(data.formulas.formula_y, CMC.StatsModels.@formula(D_obs ~ 0 + X + Z), data.df))
+        pr0 = setup_default_priors(raw0; slopes=:cluster)
+        for mv in (:all, :outcome, :none), slopes in (:common, :cluster), hier in (true, false)
+            p = CMC.InputParams(M=1, scale_data=(true, true), verbose=false, model="marginal", collapsed_move=mv,
+                                slopes=slopes, hierarchical=hier)
+            want = String[]
+            mv == :all && push!(want, "collapsed_move = :all (the default for model = \"marginal\" since Phase 6e)")
+            mv == :outcome && push!(want, "collapsed_move = :outcome")
+            slopes == :common && push!(want, "slopes = :common")
+            hier && push!(want, "hierarchical = true")
+            if isempty(want)
+                @test CMC.dpm_init(raw0, pr0, p) isa Tuple                        # all three set: runs
+                @test CMC.dpm!(CMC.dpm_init(raw0, pr0, p)...) isa Tuple
+            else
+                err = try CMC.dpm_init(raw0, pr0, p); nothing catch e; e end
+                @test err isa ArgumentError
+                @test startswith(err.msg, "Without an intercept in both formulas, model = \"marginal\" needs " *
+                                          "collapsed_move = :none, slopes = :cluster and hierarchical = false (now: ")
+                @test err.msg == "Without an intercept in both formulas, model = \"marginal\" needs collapsed_move = :none, " *
+                                 "slopes = :cluster and hierarchical = false (now: $(join(want, ", ")))."
+            end
+        end
+    end
+end
+
 @testset "wiring: the move off changes nothing; its settings are ignored when off ($model)" for model in ("marginal", "gaussian")
     data = generate_hedonic_data(60, 2)
     raw = CMC.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)

@@ -99,6 +99,19 @@ function dpm_init(data::RawData, priors::InputPriors, params::InputParams; xmats
                            xnames=string.(coefnames(xframe)), znames=string.(coefnames(zframe)))
 
     model = params.model
+    ## marginal without an intercept in both formulas: name every setting that needs one at once
+    ## (DesignA and the collapsed-move check below each name only some of them)
+    if model == "marginal" && !("(Intercept)" in input_data.xnames && "(Intercept)" in input_data.znames)
+        now = String[]
+        params.collapsed_move != :none &&
+            push!(now, "collapsed_move = :$(params.collapsed_move)" *
+                       (params.collapsed_move == :all ? " (the default for model = \"marginal\" since Phase 6e)" : ""))
+        params.slopes == :common && push!(now, "slopes = :common")
+        params.hierarchical && push!(now, "hierarchical = true")
+        isempty(now) || throw(ArgumentError("Without an intercept in both formulas, model = \"marginal\" needs " *
+                                            "collapsed_move = :none, slopes = :cluster and hierarchical = false " *
+                                            "(now: $(join(now, ", ")))."))
+    end
     if model == "marginal" && priors.slopes != :unspecified && priors.slopes != params.slopes
         @warn "the priors were built for slopes = :$(priors.slopes) but the sampler runs slopes = " *
               ":$(params.slopes); use setup_default_priors(...; slopes = :$(params.slopes))"
