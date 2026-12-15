@@ -183,7 +183,8 @@ scale. Pass the result to `dpm_ate` for the new unit's individual gain y1 - y0.
 
 `burn` drops the first `burn` of the S saved draws, as in `effects`, and `rand_ppd` warns in the
 same cases `effects` does: when a kept draw comes from the collapsed move's adaptive sweeps or the
-burn-in hold. It must be in `0:S-1`.
+burn-in hold. It must be in `0:S-1`, so `rand_ppd` throws an `ArgumentError` when `out` holds no
+saved draws.
 
 These are *predictive* draws for one individual: their spread includes the unit's own errors, so
 it depends on sigma23 (which the data do not identify) and is far wider than the uncertainty

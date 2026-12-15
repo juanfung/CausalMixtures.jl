@@ -117,10 +117,10 @@ end
         comb12 = CMS.dpm_combine_outputs(Dict("out-1:5" => b1, "out-6:10" => b2))
         cases = [
             ("gap", Dict("out-1:5" => b1, "out-11:15" => b3), "sweeps 6:10 are missing"),
-            ("overlap", Dict("out-1:5" => b1, "out-1:10" => comb12), "overlap"),
+            ("overlap", Dict("out-1:5" => b1, "out-1:10" => comb12), "overlap (a batch saved from an output that dpm! appended to"),
             ("thin", Dict("out-1:5" => b1, "out-6:10" => (x = deepcopy(b2); x.thin = 5; x)), "thin = 5"),
             ("key vs sweep0", Dict("out-1:5" => b1, "out-6:10" => b3), "starts after sweep 10"),
-            ("key vs length", Dict("out-1:6" => b1), "not the 6 its key says"),
+            ("key vs length", Dict("out-1:6" => b1), "not the 6 its key says (the keys assume M is a multiple of thin)"),
             ("bad key", Dict("out-1-5" => b1), "is not of the form"),
             ("empty", Dict(), "no batches"),
         ]
@@ -130,5 +130,21 @@ end
         end
         ## the batches are unchanged by the failed calls
         @test length(b1.out_dp) == 5 && b2.thin == 1
+    end
+end
+
+@testset "save and load: saving an appended output again overlaps, and the error says why" begin
+    st, input, out, rng = sl_init()
+    mktempdir() do dir
+        st, input, out = sl_quiet(() -> CMS.dpm!(st, input, out; rng=rng))
+        CMS.dpm_save(st, input, out; fname="a", dir=dir)
+        st, input, out = sl_quiet(() -> CMS.dpm!(st, input, out; rng=rng))     # appends: out holds sweeps 1:10
+        CMS.dpm_save(st, input, out; fname="a", dir=dir)
+        _, _, outs = CMS.dpm_load("a", dir)
+        @test sort(collect(keys(outs))) == ["out-1:10", "out-1:5"]
+        msg = sl_err(() -> CMS.dpm_combine_outputs(outs))
+        @test occursin("overlap", msg) && occursin("keep only the longer one", msg)
+        ## keeping the longer one works
+        @test length(CMS.dpm_combine_outputs(Dict("out-1:10" => outs["out-1:10"])).out_dp) == 10
     end
 end

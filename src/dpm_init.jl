@@ -372,7 +372,8 @@ Save `out` to the JLD2 file `joinpath(dir, fname * ".jld2")` under the key `"out
 and `input`. If the file exists, the batch is added to it and `"state"` and `"input"` are
 replaced by the ones passed. Runs no sweeps. Throws an `ArgumentError` if `out` holds no sweeps
 (for example straight after `dpm_init`). Read the file back with `dpm_load` and join its batches
-with `dpm_combine_outputs`.
+with `dpm_combine_outputs`. An output that `dpm!` has appended to since its last save repeats the
+saved sweeps: save it to a new file, or run the chain in batches with `dpm_dump!`.
 """
 function dpm_save(state::GibbsState, input::GibbsInput, out::GibbsOut; fname::String="out", dir::String="./")
     out_m = state.state_sampler.batch_m
@@ -483,7 +484,8 @@ end
     dpm_combine_outputs(outputs::Dict) -> GibbsOut
 
 Join the output batches that `dpm_load` returns (keys `"out-<a>:<b>"`) into one `GibbsOut`, in
-sweep order. The result is new: no batch is changed. Its `sweep0` is the first batch's `a - 1`,
+sweep order. The result is new: no batch is changed. The draw objects themselves are shared
+with the batches, not copied. Its `sweep0` is the first batch's `a - 1`,
 so dropping the first batches (for example the burn-in) is allowed.
 
 Throws an `ArgumentError` when a key does not parse, when a batch disagrees with its key
@@ -501,10 +503,10 @@ function dpm_combine_outputs(outputs::Dict)
         out.sweep0 == a - 1 ||
             throw(ArgumentError("dpm_combine_outputs: batch $key starts after sweep $(out.sweep0) (out.sweep0), not $(a - 1) as its key says"))
         length(out.out_dp) * thin == b - a + 1 ||
-            throw(ArgumentError("dpm_combine_outputs: batch $key holds $(length(out.out_dp)) draws at thin = $thin, which is $(length(out.out_dp) * thin) sweeps, not the $(b - a + 1) its key says"))
+            throw(ArgumentError("dpm_combine_outputs: batch $key holds $(length(out.out_dp)) draws at thin = $thin, which is $(length(out.out_dp) * thin) sweeps, not the $(b - a + 1) its key says (the keys assume M is a multiple of thin)"))
         if i > 1
             a <= prev_b &&
-                throw(ArgumentError("dpm_combine_outputs: batches $(batches[i-1][3]) and $key overlap"))
+                throw(ArgumentError("dpm_combine_outputs: batches $(batches[i-1][3]) and $key overlap (a batch saved from an output that dpm! appended to repeats earlier sweeps; keep only the longer one)"))
             a == prev_b + 1 ||
                 throw(ArgumentError("dpm_combine_outputs: sweeps $(prev_b + 1):$(a - 1) are missing between batches $(batches[i-1][3]) and $key"))
         end

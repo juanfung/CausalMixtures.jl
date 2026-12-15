@@ -166,7 +166,9 @@ more sweeps into a new output, which it returns. Each save adds a batch to the f
 range, such as `"out-6001:12000"`, and replaces the stored state and input. With several batches,
 `dpm_load` returns them as a `Dict`, and `dpm_combine_outputs` joins them into one output in sweep
 order. It stops with an error if a batch is missing in the middle or two batches overlap; leaving
-out the first batches (the burn-in) is fine.
+out the first batches (the burn-in) is fine. Batches overlap when an output that `dpm!` has
+appended to is saved again to the same file, so save such an output to a new file, or use
+`dpm_dump!`.
 
 ## Formulas and instruments
 
