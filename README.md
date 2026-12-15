@@ -41,8 +41,8 @@ raw = RawData(formula_y, formula_d, df)
 priors = setup_default_priors(raw)
 
 params = InputParams(
-    model = "marginal",          # the recommended sampler; InputParams() defaults to "dpm"
-    scale_data = (true, true),   # the default priors assume standardized y and covariates
+    model = "marginal",          # the recommended sampler (the default)
+    scale_data = (true, true),   # standardize y and covariates, as the priors assume (the default)
     M = 6000,                    # sweeps per chain
     thin = 3,                    # save every 3rd sweep: 2000 saved draws
     latent_thin = 30,            # save labels and latent data every 30th sweep
@@ -151,6 +151,23 @@ length(out.out_dp)
 appends to `out`, so `burn` still counts from the first sweep. A save may not load after the
 package's types change; see [Upgrading](#upgrading).
 
+`dpm_save` writes one chain's state, input and draws to a file of its own, and `dpm_load` reads
+them back:
+
+```julia
+dir = mktempdir()
+dpm_save(state, input, out; fname = "chain1", dir = dir)   # writes dir/chain1.jld2, runs no sweeps
+state, input, out = dpm_load("chain1", dir)
+```
+
+A long chain can be run in batches, so that its draws need not all stay in memory.
+`dpm_dump!(state, input, out; fname, dir, rng)` saves `out` with `dpm_save` and then runs `M`
+more sweeps into a new output, which it returns. Each save adds a batch to the file under its sweep
+range, such as `"out-6001:12000"`, and replaces the stored state and input. With several batches,
+`dpm_load` returns them as a `Dict`, and `dpm_combine_outputs` joins them into one output in sweep
+order. It stops with an error if a batch is missing in the middle or two batches overlap; leaving
+out the first batches (the burn-in) is fine.
+
 ## Formulas and instruments
 
 The selection formula should contain at least one variable that is left out of the outcome
@@ -169,7 +186,7 @@ enough.
 
 ```julia
 xbar, wbar = mean_covariates(f.input)
-gains = dpm_ate(rand_ppd(f.rng, f.out, f.input, xbar, wbar), f.input)
+gains = dpm_ate(rand_ppd(f.rng, f.out, f.input, xbar, wbar; burn = burn), f.input)
 quantile(gains.ate, [0.025, 0.5, 0.975])
 ```
 
@@ -177,9 +194,8 @@ quantile(gains.ate, [0.025, 0.5, 0.975])
 that unit's gain y1 − y0 on the y scale. The covariates are on the sampler's scale, which is
 standardized when `scale_data` is set; `mean_covariates` gives the average unit. The spread
 includes the unit's own errors and depends on σ23, which the data do not identify. The quantiles
-are predictive intervals for an individual, not intervals for an average effect. `rand_ppd` uses
-every saved draw, including the burn-in, so use a chain long enough that the burn-in is a small
-share of it.
+are predictive intervals for an individual, not intervals for an average effect. `burn` drops
+the first `burn` saved draws, as in `effects`, and `rand_ppd` warns in the same cases.
 
 ## Warnings
 
@@ -187,15 +203,17 @@ share of it.
 |---|---|---|---|
 | `burnin_hold = :auto (500): the chain has run m sweeps, all within its first 500 (burnin_hold) held sweeps` | `dpm!` | The chain has not yet left burn-in. | Call `dpm!` again to continue it, and drop the sweeps the message names. |
 | `collapsed_move = :all: the chain has run m sweeps, all within the move's first 1000 (collapsed_adapt) adaptive sweeps` | `dpm!` | Same, for the move's adaptation. | Same. |
-| `effects: collapsed_move = :all adapts its proposal during the chain's first 1000 sweeps ... but burn = b keeps saved draws from sweep s on` | `effects` | Some kept draws are burn-in. The message may name the hold too. | Use the `burn` it prints. |
+| `effects: collapsed_move = :all adapts its proposal during the chain's first 1000 sweeps ... but burn = b keeps saved draws from sweep s on` | `effects`; `rand_ppd` (the message starts `rand_ppd:`) | Some kept draws are burn-in. The message may name the hold too. | Use the `burn` it prints. |
 | `burnin_hold = ... >= collapsed_adapt = ...: all of the collapsed move's proposal adaptation happens while the shared slopes and (m, tau2) are held` | `dpm_init` | The move tunes its proposal to the held state. The chain is valid. | Set `collapsed_adapt` above the hold length. |
 | `x% of units sit, on average, in clusters that are under 5% or over 95% treated` | `dpm!` (marginal) | The separated share is above 5%. | PATT and PATU then lean on the prior. Say so when you report them, or use a stronger instrument. |
 | `the priors were built for slopes = :common but the sampler runs slopes = :cluster` | `dpm_init` (marginal) | The prior's outcome-slope scale was set for the other slope mode. | Build the priors with `setup_default_priors(raw; slopes = :cluster)` (or the mode you run). |
 | `Gaussian sampler requires J=1 (single component). Automatically setting J=1.` | `dpm_init` (gaussian) | Harmless: the one-component model resets J. | Pass `setup_default_priors(raw; J = 1)` to silence it. |
+| `model = "fmn" holds alpha fixed at prior_dp.alpha` | `dpm_init` (fmn) | `fmn` has no α update, so the Gamma prior on α is not used. | Pass `setup_default_priors(raw; alpha_shape = 0)` to silence it. |
 | `setup_default_priors(ktot) is deprecated` | `setup_default_priors` | The old diffuse prior. | Use `setup_default_priors(raw)`. |
 
 Some settings stop with an `ArgumentError` instead. Formulas without an intercept need the
-settings given under [Formulas and instruments](#formulas-and-instruments). An explicit `burnin_hold`
+settings given under [Formulas and instruments](#formulas-and-instruments); for `"marginal"` the
+error lists the ones still to change. An explicit `burnin_hold`
 above 0 needs `model = "marginal"`, `slopes = :common` and `hierarchical = true`. The learned Σ
 scale needs a diagonal R.
 
@@ -206,7 +224,7 @@ scale needs a diagonal R.
 | `"marginal"` | The recommended sampler: a collapsed Gibbs sampler (Neal's Algorithm 8) with the cluster coefficients integrated out of the label step. |
 | `"gaussian"` | One normal component (k = 1). A benchmark. |
 | `"blocked"` | Truncated stick-breaking with `J` components. A cross-check for effects; it mixes slowly over partitions, so do not use it for k. |
-| `"dpm"` | The original Pólya-urn sampler, superseded by `"marginal"`. Its new-cluster step is biased (`docs/sampler_review.md`, bug 2). It is still the default of `InputParams()`, so always set `model`. |
+| `"dpm"` | The original Pólya-urn sampler, superseded by `"marginal"`. Its new-cluster step is biased (`docs/sampler_review.md`, bug 2). |
 | `"fmn"` | Finite mixture with `J` components. Legacy. α stays fixed at `prior_dp.alpha`: the sampler has no α update, and `dpm_init` warns unless you pass `alpha_shape = 0`. |
 
 The `InputParams` fields below apply to `"marginal"`; `sigma_scale`, `collapsed_move`,
@@ -247,8 +265,12 @@ burn-in hold, and is not covered by the coverage studies. Build its priors with
 | `chain_diagnostics(outs, input; burn)` | R-hat and ESS for the ATE, k and α traces. |
 | `rhat(chains)`, `ess_bulk(chains)` | R-hat and ESS for any scalar traces, one vector per chain. |
 | `partition_summary(out; burn)` | Similarity matrix, point partition, posterior of k, separated share. Needs `latent_thin > 0`. |
-| `rand_ppd(rng, out, input, x, w)` | Predictive draws of a new unit's (d*, y1, y0), a 3 × S matrix on the sampler's scale. |
+| `rand_ppd(rng, out, input, x, w; burn)` | Predictive draws of a new unit's (d*, y1, y0), a 3 × (S − `burn`) matrix on the sampler's scale. |
 | `dpm_ate(ynew, input)` | The new unit's gain y1 − y0 on the y scale. |
+| `dpm_save(state, input, out; fname, dir)` | Writes a chain to `dir/fname.jld2`, or adds a batch to that file. Runs no sweeps. |
+| `dpm_dump!(state, input, out; fname, dir, rng)` | `dpm_save`, then `M` more sweeps into a new output. |
+| `dpm_load(fname, dir)` | Reads a saved chain: state, input and output, or a `Dict` of batches. |
+| `dpm_combine_outputs(outputs)` | Joins saved batches into one output, in sweep order. |
 | `generate_hedonic_data(n, seed)` | The older simulator, kept for old scripts and tests. |
 
 ## Testing
@@ -272,7 +294,7 @@ The full suite takes about six minutes.
 │   ├── gibbsstate.jl           # sampler state
 │   ├── gibbsout.jl             # saved draws (GibbsOut)
 │   ├── gibbsppd.jl             # TreatmentEffects
-│   ├── dpm_init.jl             # dpm_init, dpm!, warnings, dpm_dump!, dpm_load
+│   ├── dpm_init.jl             # dpm_init, dpm!, warnings, saving and loading
 │   ├── dpm_marginal.jl         # the marginal sampler and the burn-in hold
 │   ├── dpm_gaussian.jl         # the one-component sampler
 │   ├── dpm_blocked.jl          # blocked Gibbs
@@ -304,6 +326,11 @@ The full suite takes about six minutes.
 Several defaults changed during the sampler rewrite, and each changes the output for a given
 seed. To reproduce older results, pass the old values:
 
+- `model = "dpm", scale_data = (false, false)`. Since 2026-12-15, `InputParams()` gives
+  `model = "marginal"` with `scale_data = (true, true)`. The `scale_data` default changed for every
+  model, so `InputParams(model = "dpm")` now standardizes the data. Pass both values to the
+  constructor. `p = InputParams(); p.model = "dpm"` keeps `sigma_scale = :hier`, which `dpm` does
+  not support, and `dpm_init` stops with an error.
 - `collapsed_move = :none`. The move became the default for `marginal` on 2026-12-03
   (`ba3efdc`) and for `gaussian` on 2026-12-04 (`abc4192`).
 - `burnin_hold = 0`. The hold became the default on 2026-12-06 (`a9de8c6`). It also takes one
@@ -322,6 +349,12 @@ is resolved each time it is read, so it does follow a later change of `model`, `
 `hierarchical`. For example, `p = InputParams(model = "dpm"); p.model = "marginal"` gets the hold
 but keeps `collapsed_move = :none`. The positional `InputParams(...)` constructors give
 `burnin_hold = 0`, and the forms with fewer than 17 arguments also give `collapsed_move = :none`.
+
+Saved batches. Before 2026-12-15, `dpm_combine_outputs` dropped `out_hyper`, `out_sep` and
+`out_r`, sorted `"out-12001:18000"` before `"out-6001:12000"`, and appended into the first batch it was
+given. It now keeps every field, sorts by sweep, leaves its input unchanged, and checks each batch
+against its key. `dpm_dump!` used to write a wrong key when `out` held more than its last `M`
+sweeps; `dpm_combine_outputs` now stops with an error that names such a key.
 
 Saved objects. The field `InputParams.burnin_hold` was added on 2026-12-06 (`c4d1ab7`), so a
 `GibbsInput`, or anything holding one, saved before then no longer loads:

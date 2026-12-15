@@ -1,6 +1,6 @@
 # CausalMixtures.jl: Model and Posterior Computation
 
-*Version 1.0, December 2026. This is the reference for the model, the priors, the samplers and the estimands of CausalMixtures.jl, written so that the sampler can be reimplemented from it. It describes `src/` at commit `da3d541` of branch `sampler-rewrite` (unchanged since). If the two disagree, the code is authoritative. Appendix A lists every default, and Appendix B maps each formula to its function, file and line. The closed forms are checked against the code by `docs/checks/model_doc_checks.jl`. Items marked **[planned]** are not implemented.*
+*Version 1.0, December 2026. This is the reference for the model, the priors, the samplers and the estimands of CausalMixtures.jl, written so that the sampler can be reimplemented from it. It describes `src/` at commit `1e62ee3`. If the two disagree, the code is authoritative. Appendix A lists every default, and Appendix B maps each formula to its function, file and line. The closed forms are checked against the code by `docs/checks/model_doc_checks.jl`. Items marked **[planned]** are not implemented.*
 
 ---
 
@@ -83,7 +83,7 @@ The mixture weights do not depend on covariates, so $E[y_1\mid\mathbf x]$ and $E
 
 ### 2.1 Scale
 
-With `scale_data = (true, true)` the outcome and every covariate column with more than two distinct values are centred and divided by their sample standard deviation. Binary columns and the intercept are left unchanged. The priors below are calibrated for this scale, and effects are mapped back by multiplying by $s_y$ ($s_y=1$ when $y$ is not scaled). The keyword constructor's default is `scale_data = (false, false)`, so a user must set it.
+With `scale_data = (true, true)` the outcome and every covariate column with more than two distinct values are centred and divided by their sample standard deviation. Binary columns and the intercept are left unchanged. The priors below are calibrated for this scale, and effects are mapped back by multiplying by $s_y$ ($s_y=1$ when $y$ is not scaled). It is the keyword constructor's default.
 
 ### 2.2 Base measure and hyperpriors
 
@@ -272,7 +272,7 @@ Here $\sigma_{kk}=\Omega_{kk}+\delta_k^2$ and $\sigma_{23}=\Omega_{12}+\delta_1\
 - after each MH step, $\log\lambda\leftarrow\log\lambda+t^{-0.6}\big(\min(1,\pi(\theta')/\pi(\theta))-0.30\big)$, a Robbins–Monro recursion (Robbins & Monro 1951) toward acceptance 0.30, with $t$ the number of adaptive steps so far;
 - on every 10th adaptive sweep, before proposing, for each cluster with $n_j\ge10$, the Hessian $H$ of $\sum_{i\in S_j}\ell_i$ at the current $\theta_j$ is computed by central differences (step $10^{-3}$); if $-H/n_j$ is finite and positive definite, it is averaged into $C^{-1}$ (a running mean over the accepted Hessians).
 
-From sweep $A+1$ on, $(C^{-1},\lambda)$ are frozen and the kernel is the fixed one above. The adaptive sweeps use the current state to set the proposal, so they do not leave $\pi$ invariant (Andrieu & Thoms 2008; Roberts & Rosenthal 2009). They are burn-in: discard at least the first $A$ sweeps. `dpm!` warns while the chain is within its first $A$ sweeps, and `effects` warns when its `burn` keeps a draw from them.
+From sweep $A+1$ on, $(C^{-1},\lambda)$ are frozen and the kernel is the fixed one above. The adaptive sweeps use the current state to set the proposal, so they do not leave $\pi$ invariant (Andrieu & Thoms 2008; Roberts & Rosenthal 2009). They are burn-in: discard at least the first $A$ sweeps. `dpm!` warns while the chain is within its first $A$ sweeps, and `effects` and `rand_ppd` warn when their `burn` keeps a draw from them.
 
 The move needs an intercept in both formulas, and `dpm_init` throws otherwise; without intercepts pass `collapsed_move = :none`.
 
@@ -286,7 +286,7 @@ Before the chain's first sweep, the sampler copies the state, puts every unit in
 
 The held sweeps are burn-in. From sweep $H+1$ on, every sweep is the standard kernel, so the hold changes only where the chain starts.
 
-With the defaults, discard the first $\max(A,H)=\max(1000,500)=1000$ sweeps. `dpm!` warns while the chain is within its first $\max(A,H)$ sweeps, and `effects` warns when its `burn` keeps a draw from them. If $H\ge A>0$ with the move on, `dpm_init` warns (`warn_hold_adapt`) that the move then adapts only to the held state; the chain is still valid. If the chain has already started, or its first call used `test = true`, no fit is computed and the sweeps up to $H$ hold the current values.
+With the defaults, discard the first $\max(A,H)=\max(1000,500)=1000$ sweeps. `dpm!` warns while the chain is within its first $\max(A,H)$ sweeps, and `effects` and `rand_ppd` warn when their `burn` keeps a draw from them. If $H\ge A>0$ with the move on, `dpm_init` warns (`warn_hold_adapt`) that the move then adapts only to the held state; the chain is still valid. If the chain has already started, or its first call used `test = true`, no fit is computed and the sweeps up to $H$ hold the current values.
 
 *Provenance.* The hold (Phase 7, `bench/phase7_confirm.md`) removed almost all early traps on mixture data at $n=2000$, for 1–2% more time per chain.
 
@@ -317,8 +317,8 @@ Each `marginal` sweep (`marginal_sweep!`) starts by setting the intercept block 
 
 - `gaussian`: the $k=1$ benchmark with the fixed prior $\beta\sim N(\boldsymbol\mu,V_0)$ (§3.13). `dpm_init` resets $J$ to 1, with a warning.
 - `blocked`: truncated stick-breaking (Ishwaran & James 2001) with $J=20$, $v_j\sim\mathrm{Beta}(1+n_j,\ \alpha+\sum_{l>j}n_l)$, $v_J=1$, and $\alpha\mid v\sim\mathrm{Gamma}\big(a+J-1,\ b-\sum_{j<J}\log(1-v_j)\big)$, on the augmented data with the fixed prior and `sigma_scale = :fixed`. Its chains disagree on $k$ (R-hat 1.32–1.48, `bench/phase4a.md`), so it is a cross-check for treatment effects only.
-- `dpm`: the original Pólya-urn sampler, superseded. Its new-cluster weight uses $(\beta^*,\Sigma^*)$ drawn from the posterior given $\mathbf z_i$ alone instead of the prior predictive, so it does not target the posterior (`docs/sampler_review.md`). It is still the keyword constructor's default `model` (Appendix A).
-- `fmn`: a legacy finite mixture with $J$ components and $\mathrm{Dir}(\alpha/J,\dots,\alpha/J)$ weights integrated out: label weights $(n_{-i,j}+\alpha/J)\,N_3(\mathbf z_i\mid H_i\beta_j,\Sigma_j)$, with $\alpha$ fixed.
+- `dpm`: the original Pólya-urn sampler, superseded. Its new-cluster weight uses $(\beta^*,\Sigma^*)$ drawn from the posterior given $\mathbf z_i$ alone instead of the prior predictive, so it does not target the posterior (`docs/sampler_review.md`).
+- `fmn`: a legacy finite mixture with $J$ components and $\mathrm{Dir}(\alpha/J,\dots,\alpha/J)$ weights integrated out: label weights $(n_{-i,j}+\alpha/J)\,N_3(\mathbf z_i\mid H_i\beta_j,\Sigma_j)$, with $\alpha$ fixed at `alpha`; `dpm_init` warns when `alpha_shape` is not 0.
 
 ---
 
@@ -348,7 +348,7 @@ With saved latent draws (`latent_thin > 0`), `effects` also returns the sample e
 
 ### 4.2 Predictive distribution of individual gains
 
-`rand_ppd(out, input, xnew, wnew)` draws, for each saved draw $t$, the latent triple of a new unit. In `marginal` it picks an occupied cluster with probability $\propto n_j$ or a new one, drawn from $G_0$ as in §4.1, with probability $\propto\alpha$, and draws $\mathbf z_{\text{new}}\sim N_3(H_{\text{new}}\beta,\Sigma)$. `dpm_ate` returns $s_y(y_{1,\text{new}}-y_{0,\text{new}})$ for every draw and, as `tt`, for the draws with $d^*_{\text{new}}>0$. Their spread includes the unit's own errors and depends on $\sigma_{23}$ (§1.3): it is a predictive distribution for one individual, not a credible interval for an average effect.
+`rand_ppd(out, input, xnew, wnew; burn)` draws, for each saved draw $t$ after the first `burn`, the latent triple of a new unit. In `marginal` it picks an occupied cluster with probability $\propto n_j$ or a new one, drawn from $G_0$ as in §4.1, with probability $\propto\alpha$, and draws $\mathbf z_{\text{new}}\sim N_3(H_{\text{new}}\beta,\Sigma)$. `dpm_ate` returns $s_y(y_{1,\text{new}}-y_{0,\text{new}})$ for every draw and, as `tt`, for the draws with $d^*_{\text{new}}>0$. Their spread includes the unit's own errors and depends on $\sigma_{23}$ (§1.3): it is a predictive distribution for one individual, not a credible interval for an average effect.
 
 ### 4.3 Share who benefit: sensitivity and bounds [planned]
 
@@ -409,14 +409,14 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 
 ## Appendix A. Defaults
 
-**`InputParams(model = m)`**, generated from Julia at commit `da3d541`. `hold_sweeps(p)` is the resolved value of `burnin_hold`.
+**`InputParams(model = m)`**, generated from Julia at commit `1e62ee3`. `hold_sweeps(p)` is the resolved value of `burnin_hold`.
 
 | Field | `marginal` | `gaussian` | `blocked` | `dpm` | `fmn` | Decided in |
 |---|---|---|---|---|---|---|
 | `M` | 100 | 100 | 100 | 100 | 100 | original |
-| `scale_data` | (false, false) | (false, false) | (false, false) | (false, false) | (false, false) | original; C3 assumes (true, true) |
+| `scale_data` | (true, true) | (true, true) | (true, true) | (true, true) | (true, true) | code fixes, 2026-12 (before: (false, false)); C3 assumes (true, true) |
 | `verbose` | true | true | true | true | true | original |
-| `model` | — | — | — | — | — | default `"dpm"`, original |
+| `model` | — | — | — | — | — | default `"marginal"`, code fixes, 2026-12 (before: `"dpm"`) |
 | `thin` | 1 | 1 | 1 | 1 | 1 | Phase 3 (`bench/phase3.md`) |
 | `latent_thin` | 0 | 0 | 0 | 0 | 0 | Phase 3 |
 | `slopes` | :common | :common | :common | :common | :common | Phase 4a (`bench/phase4a.md`) |
@@ -433,7 +433,7 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 | `burnin_hold` | :auto | :auto | :auto | :auto | :auto | Phase 7 (`bench/phase7_stage6.md`) |
 | `hold_sweeps(p)` | 500 | 0 | 0 | 0 | 0 | Phase 7 (`bench/phase7_confirm.md`) |
 
-`hierarchical`, `slopes`, `label_step` and `ridge_block` affect only the samplers that implement them. The model-dependent defaults of `sigma_scale` and `collapsed_move` are set by the keyword constructor, so changing `p.model` afterwards does not update them; `burnin_hold = :auto` is resolved at each use and does follow such a change. The positional constructors give `burnin_hold = 0`, and those of 14 arguments also `collapsed_move = :none`.
+`hierarchical`, `slopes`, `label_step` and `ridge_block` affect only the samplers that implement them. The model-dependent defaults of `sigma_scale` and `collapsed_move` are set by the keyword constructor, so changing `p.model` afterwards does not update them; `burnin_hold = :auto` is resolved at each use and does follow such a change. The positional constructors give `burnin_hold = 0`, and those of 14 arguments also `collapsed_move = :none`. The 3-argument form `InputParams(M, scale_data, verbose)` gives `model = "dpm"`.
 
 **`setup_default_priors(raw; ...)`** (or `(kx, kz; ...)`), all from Phase 2 (`docs/priors.md`) unless noted:
 
@@ -471,16 +471,16 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 
 ## Appendix B. Code map
 
-Line numbers are for commit `da3d541`. "Unit test" names the test set that covers the formula; "Doc check" names the test set of `docs/checks/model_doc_checks.jl` that checks this document's statement of it. The result $\nu_\Omega=\rho$ of §2.3 is confirmed by that script's Monte Carlo test, which rejects $\rho+1$, and by the Geweke forward means: $E[\sigma_{22}]=2E[\Omega_{11}]=2\rho\cdot0.153/(\rho-3)=0.437$ (`bench/geweke_4d_long.md`).
+Line numbers are for commit `1e62ee3`. "Unit test" names the test set that covers the formula; "Doc check" names the test set of `docs/checks/model_doc_checks.jl` that checks this document's statement of it. The result $\nu_\Omega=\rho$ of §2.3 is confirmed by that script's Monte Carlo test, which rejects $\rho+1$, and by the Geweke forward means: $E[\sigma_{22}]=2E[\Omega_{11}]=2\rho\cdot0.153/(\rho-3)=0.437$ (`bench/geweke_4d_long.md`).
 
 | Item | Function | File:line | Unit test | Doc check |
 |---|---|---|---|---|
 | §2.1 standardization | `standardize`, `dpm_init` | `src/misc_functions.jl:120`, `src/dpm_init.jl:72` | none | none |
-| §2.2 default priors | `setup_default_priors` | `src/simulation_utils.jl:179` | `test_priors.jl` "Default priors are C3" | §1-2 |
+| §2.2 default priors | `setup_default_priors` | `src/simulation_utils.jl:180` | `test_priors.jl` "Default priors are C3" | §1-2 |
 | §2.2 hyperpriors of $(\mathbf m,T)$ | `DesignA` | `src/dpm_marginal.jl:86` | `test_hierarchical.jl` | §3.8 |
 | §2.2 $\mathbf r$ update | `update_sigma_scale!` | `src/sampler_functions.jl:387` | `test_sigma_scale.jl` "r_k \| Omega" | §2.2 |
 | §2.2 current $R$ | `sigma_R`, `draw_R` | `src/sampler_functions.jl:378`, `src/effects.jl:78` | `test_sigma_scale.jl` "option wiring" | none |
-| §2.2 `r = :auto` | `auto_sigma_scale` | `src/simulation_utils.jl:236` | `test_auto_scale.jl` | none |
+| §2.2 `r = :auto` | `auto_sigma_scale` | `src/simulation_utils.jl:237` | `test_auto_scale.jl` | none |
 | §2.3 restricted IW | `NobileWishart` | `src/misc_functions.jl:30` | `test_phase1_fixes.jl` "NobileWishart matches brute-force" | §2.3 |
 | §2.3 $(\boldsymbol\delta,\Omega)$ form | `sigma_delta_omega`, `RidgePrior` | `src/ridge_block.jl:38`, `:29` | `test_ridge_block.jl` "prior mapping" | §2.3 |
 | §3.1 statistics | `stats_add!`, `cluster_Qr` | `src/dpm_marginal.jl:258`, `:295` | `test_designA.jl` "statistics" | none |
@@ -503,9 +503,9 @@ Line numbers are for commit `da3d541`. "Unit test" names the test set that cover
 | §3.10 proposal, adaptation | `collapsed_cluster!`, `num_hessian` | `src/collapsed_move.jl:196`, `:153` | `test_collapsed_move.jl` "adaptation" | §3.10 (S4) |
 | §3.10 latent redraw | `collapsed_redraw!` | `src/collapsed_move.jl:169` | `test_collapsed_move.jl` "joint latent redraw" | none |
 | §3.10 per sweep | `collapsed_move!` | `src/collapsed_move.jl:241` | `test_collapsed_move.jl` "wiring" | none |
-| §3.11 hold length | `hold_sweeps`, `AUTO_HOLD` | `src/gibbsinput.jl:164`, `:150` | `test_burnin_hold.jl` | none |
+| §3.11 hold length | `hold_sweeps`, `AUTO_HOLD` | `src/gibbsinput.jl:170`, `:156` | `test_burnin_hold.jl` | none |
 | §3.11 hold fit | `burnin_fit`, `set_burnin_fit!` | `src/dpm_marginal.jl:702`, `:731` | `test_burnin_hold.jl` "one-cluster fit" | none |
-| §3.11 warnings | `warn_adapting`, `warn_hold_adapt`, `warn_burn_adapt` | `src/dpm_init.jl:290`, `:309`, `src/effects.jl:202` | `test_burnin_hold.jl` "warnings" | none |
+| §3.11 warnings | `warn_adapting`, `warn_hold_adapt`, `warn_burn_adapt` | `src/dpm_init.jl:307`, `:326`, `src/effects.jl:203` | `test_burnin_hold.jl` "warnings" | none |
 | §3.12 initial state | `dpm_init` | `src/dpm_init.jl:27` | `testdpm_init.jl` | none |
 | §3.13 marginal sweep | `marginal_sweep!`, `dpm_marginal!` | `src/dpm_marginal.jl:622`, `:741` | `test_burnin_hold.jl` "held during sweeps" | none |
 | §3.13 gaussian sweep | `update_gaussian_params!` | `src/sampler_functions.jl:467` | `test_samplers.jl` | none |
@@ -514,10 +514,10 @@ Line numbers are for commit `da3d541`. "Unit test" names the test set that cover
 | §4.1 TT, TUT | `te_point` | `src/effects.jl:40` | `test_effects.jl` "closed-form TT and TUT" | §4.1 |
 | §4.1 weights, $G_0$ draws | `draw_weights`, `draw_mixture` | `src/effects.jl:66`, `:87` | `test_effects.jl` "Dirichlet weights" | none |
 | §4.1 PATE, PATT, PATU | `effects` | `src/effects.jl:154` | `test_effects.jl` | §4.1 effects |
-| §4.2 predictive gains | `rand_marginal`, `dpm_ate` | `src/dpm_marginal.jl:776`, `src/dpm_ppd.jl:223` | `test_samplers.jl` "PPD and ATE" | none |
+| §4.2 predictive gains | `rand_marginal`, `dpm_ate` | `src/dpm_marginal.jl:776`, `src/dpm_ppd.jl:243` | `test_samplers.jl` "PPD and ATE" | none |
 | §4.4 separated share | `separated_share` | `src/sampler_functions.jl:331` | `test_hierarchical.jl` "separated-units share" | none |
 | §4.4 R-hat, ESS | `rhat`, `ess_bulk`, `ess_mean` | `src/diagnostics.jl:62`, `:103`, `:111` | `test_diagnostics.jl` | none |
-| §4.4 partition | `partition_summary` | `src/effects.jl:254` | `test_effects.jl` "partition summaries" | none |
+| §4.4 partition | `partition_summary` | `src/effects.jl:255` | `test_effects.jl` "partition summaries" | none |
 | §5.1 forward simulator | `prior_draw` | `src/prior_predictive.jl:130` | `test_prior_predictive.jl` | §1-2 |
 | §5.2 gold standard | `obsdata_sampler` | `src/observed_data.jl:92` | `test_observed_data.jl` | none |
 
