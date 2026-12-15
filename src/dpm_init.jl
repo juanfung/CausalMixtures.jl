@@ -123,7 +123,11 @@ function dpm_init(data::RawData, priors::InputPriors, params::InputParams; xmats
                                alpha_rate=priors.prior_dp.alpha_rate)
         priors = InputPriors(prior_dp=new_prior_dp, prior_theta=priors.prior_theta, slopes=priors.slopes)
     end
-    
+    ## the fmn sampler has no alpha update (its conditional is not the Escobar-West one)
+    if model == "fmn" && priors.prior_dp.alpha_shape != 0
+        @warn "model = \"fmn\" holds alpha fixed at prior_dp.alpha = $(priors.prior_dp.alpha); the Gamma(alpha_shape, alpha_rate) prior on alpha is not used. Pass alpha_shape = 0 to the priors to silence this."
+    end
+
     input = GibbsInput(data=input_data, dims=dims, params=params, priors=priors)
     
     ## 2. initialize sampler state

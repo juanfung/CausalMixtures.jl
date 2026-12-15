@@ -29,7 +29,8 @@ data_test = CausalMixtures.generate_hedonic_data(200, 1111)
 end
     
 @testset "FMN Sampler Smoke Test" begin
-    priors_test = CausalMixtures.setup_default_priors(2, 3)
+    ## alpha_shape = 0: fmn holds alpha fixed, and dpm_init warns when the priors carry a Gamma prior
+    priors_test = CausalMixtures.setup_default_priors(2, 3, alpha_shape=0)
     raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y, 
                                            data_test.formulas.formula_d, data_test.df)
     params_fmn = CausalMixtures.InputParams(M=5, verbose=false, model="fmn")
@@ -48,6 +49,18 @@ end
     @test length(output.out_theta) == params_fmn.M
 end
     
+@testset "FMN: alpha is fixed, dpm_init warns about a Gamma prior" begin
+    raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y,
+                                           data_test.formulas.formula_d, data_test.df)
+    params_fmn = CausalMixtures.InputParams(M=5, verbose=false, model="fmn")
+    pr = CausalMixtures.setup_default_priors(2, 3)              # alpha_shape = 2 by default
+    @test pr.prior_dp.alpha_shape == 2.0
+    @test_logs (:warn, r"model = \"fmn\" holds alpha fixed at prior_dp.alpha = 1.0") CausalMixtures.dpm_init(raw_data_test, pr, params_fmn)
+    @test_nowarn CausalMixtures.dpm_init(raw_data_test, CausalMixtures.setup_default_priors(2, 3, alpha_shape=0), params_fmn)
+    ## the other models do not warn about alpha
+    @test_nowarn CausalMixtures.dpm_init(raw_data_test, pr, CausalMixtures.InputParams(M=5, verbose=false, model="blocked"))
+end
+
 @testset "Blocked Sampler Smoke Test" begin
     priors_test = CausalMixtures.setup_default_priors(2, 3)
     raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y, 

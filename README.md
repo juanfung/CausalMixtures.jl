@@ -207,7 +207,7 @@ scale needs a diagonal R.
 | `"gaussian"` | One normal component (k = 1). A benchmark. |
 | `"blocked"` | Truncated stick-breaking with `J` components. A cross-check for effects; it mixes slowly over partitions, so do not use it for k. |
 | `"dpm"` | The original Pólya-urn sampler, superseded by `"marginal"`. Its new-cluster step is biased (`docs/sampler_review.md`, bug 2). It is still the default of `InputParams()`, so always set `model`. |
-| `"fmn"` | Finite mixture with `J` components. Legacy. |
+| `"fmn"` | Finite mixture with `J` components. Legacy. α stays fixed at `prior_dp.alpha`: the sampler has no α update, and `dpm_init` warns unless you pass `alpha_shape = 0`. |
 
 The `InputParams` fields below apply to `"marginal"`; `sigma_scale`, `collapsed_move`,
 `sigma23_step` and `ridge_block` also apply to `"gaussian"`. `src/gibbsinput.jl` documents each
