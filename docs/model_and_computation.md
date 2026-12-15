@@ -1,6 +1,6 @@
 # CausalMixtures.jl: Model and Posterior Computation
 
-*Version 1.0, December 2026. This is the reference for the model, the priors, the samplers and the estimands of CausalMixtures.jl, written so that the sampler can be reimplemented from it. It describes `src/` at commit `1e62ee3`. If the two disagree, the code is authoritative. Appendix A lists every default, and Appendix B maps each formula to its function, file and line. The closed forms are checked against the code by `docs/checks/model_doc_checks.jl`. Items marked **[planned]** are not implemented.*
+*Version 1.0, December 2026. This is the reference for the model, the priors, the samplers and the estimands of CausalMixtures.jl, written so that the sampler can be reimplemented from it. It describes `src/` at commit `a45e3c7`. If the two disagree, the code is authoritative. Appendix A lists every default, and Appendix B maps each formula to its function, file and line. The closed forms are checked against the code by `docs/checks/model_doc_checks.jl`. Items marked **[planned]** are not implemented.*
 
 ---
 
@@ -409,7 +409,7 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 
 ## Appendix A. Defaults
 
-**`InputParams(model = m)`**, generated from Julia at commit `1e62ee3`. `hold_sweeps(p)` is the resolved value of `burnin_hold`.
+**`InputParams(model = m)`**, generated from Julia at commit `a45e3c7`. `hold_sweeps(p)` is the resolved value of `burnin_hold`.
 
 | Field | `marginal` | `gaussian` | `blocked` | `dpm` | `fmn` | Decided in |
 |---|---|---|---|---|---|---|
@@ -471,7 +471,7 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 
 ## Appendix B. Code map
 
-Line numbers are for commit `1e62ee3`. "Unit test" names the test set that covers the formula; "Doc check" names the test set of `docs/checks/model_doc_checks.jl` that checks this document's statement of it. The result $\nu_\Omega=\rho$ of §2.3 is confirmed by that script's Monte Carlo test, which rejects $\rho+1$, and by the Geweke forward means: $E[\sigma_{22}]=2E[\Omega_{11}]=2\rho\cdot0.153/(\rho-3)=0.437$ (`bench/geweke_4d_long.md`).
+Line numbers are for commit `a45e3c7`. "Unit test" names the test set that covers the formula; "Doc check" names the test set of `docs/checks/model_doc_checks.jl` that checks this document's statement of it. The result $\nu_\Omega=\rho$ of §2.3 is confirmed by that script's Monte Carlo test, which rejects $\rho+1$, and by the Geweke forward means: $E[\sigma_{22}]=2E[\Omega_{11}]=2\rho\cdot0.153/(\rho-3)=0.437$ (`bench/geweke_4d_long.md`).
 
 | Item | Function | File:line | Unit test | Doc check |
 |---|---|---|---|---|
@@ -514,7 +514,7 @@ Line numbers are for commit `1e62ee3`. "Unit test" names the test set that cover
 | §4.1 TT, TUT | `te_point` | `src/effects.jl:40` | `test_effects.jl` "closed-form TT and TUT" | §4.1 |
 | §4.1 weights, $G_0$ draws | `draw_weights`, `draw_mixture` | `src/effects.jl:66`, `:87` | `test_effects.jl` "Dirichlet weights" | none |
 | §4.1 PATE, PATT, PATU | `effects` | `src/effects.jl:154` | `test_effects.jl` | §4.1 effects |
-| §4.2 predictive gains | `rand_marginal`, `dpm_ate` | `src/dpm_marginal.jl:776`, `src/dpm_ppd.jl:243` | `test_samplers.jl` "PPD and ATE" | none |
+| §4.2 predictive gains | `rand_marginal`, `dpm_ate` | `src/dpm_marginal.jl:776`, `src/dpm_ppd.jl:244` | `test_samplers.jl` "PPD and ATE" | none |
 | §4.4 separated share | `separated_share` | `src/sampler_functions.jl:331` | `test_hierarchical.jl` "separated-units share" | none |
 | §4.4 R-hat, ESS | `rhat`, `ess_bulk`, `ess_mean` | `src/diagnostics.jl:62`, `:103`, `:111` | `test_diagnostics.jl` | none |
 | §4.4 partition | `partition_summary` | `src/effects.jl:255` | `test_effects.jl` "partition summaries" | none |
