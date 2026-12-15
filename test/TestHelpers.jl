@@ -11,7 +11,7 @@ module TestHelpers
 using Random, Statistics, LinearAlgebra
 
 export TEST_SEED, test_rng, seed_global!, ess_batch, two_sample_zscores,
-       mean_zscores, cov_zscores, means_match, covs_match, moments_match
+       mean_zscores, cov_zscores, means_match, covs_match, moments_match, bh_snap, bh_outsnap
 
 "Default seed for statistical tests."
 const TEST_SEED = 20261121
@@ -114,5 +114,18 @@ Both `means_match` and `covs_match`.
 """
 moments_match(draws, mu, Sigma; z::Real=4.5, ess::Real=size(_rows(draws), 1)) =
     means_match(draws, mu; z=z, ess=ess) && covs_match(draws, Sigma; z=z, ess=ess)
+
+## Bit-for-bit comparisons of chains (none of the package types defines ==).
+## bh_snap: everything a sweep can change in a GibbsState.
+bh_snap(st) = (st.state_dp.labels, st.state_dp.njs, st.state_dp.J, st.state_dp.alpha, st.state_dp.members,
+               [t.beta for t in st.state_theta], [t.Sigma for t in st.state_theta],
+               st.state_data.dstar, st.state_data.y1, st.state_data.y0,
+               st.state_hyper.m, st.state_hyper.tau2, st.state_hyper.r,
+               st.state_sampler.collapsed.Cinv, st.state_sampler.collapsed.lambda, st.state_sampler.collapsed.nhess,
+               st.state_sampler.collapsed.acc, st.state_sampler.collapsed.prop, st.state_sampler.collapsed.acc_adapt,
+               st.state_sampler.collapsed.prop_adapt, st.state_sampler.batch_m)
+## bh_outsnap: the saved draws of a GibbsOut.
+bh_outsnap(out) = ([[t.beta for t in th] for th in out.out_theta], [[t.Sigma for t in th] for th in out.out_theta],
+                   [d.njs for d in out.out_dp], [d.alpha for d in out.out_dp], out.out_hyper, out.out_sep, out.out_r)
 
 end # module

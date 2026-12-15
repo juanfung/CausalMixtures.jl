@@ -24,16 +24,7 @@ function bh_init(p; seed=21, raw=BH_RAW, pr=BH_PR)
     return st, input, out, rng
 end
 
-## everything a sweep can change, for bit-for-bit comparisons
-bh_snap(st) = (st.state_dp.labels, st.state_dp.njs, st.state_dp.J, st.state_dp.alpha, st.state_dp.members,
-               [t.beta for t in st.state_theta], [t.Sigma for t in st.state_theta],
-               st.state_data.dstar, st.state_data.y1, st.state_data.y0,
-               st.state_hyper.m, st.state_hyper.tau2, st.state_hyper.r,
-               st.state_sampler.collapsed.Cinv, st.state_sampler.collapsed.lambda, st.state_sampler.collapsed.nhess,
-               st.state_sampler.collapsed.acc, st.state_sampler.collapsed.prop, st.state_sampler.collapsed.acc_adapt,
-               st.state_sampler.collapsed.prop_adapt, st.state_sampler.batch_m)
-bh_outsnap(out) = ([[t.beta for t in th] for th in out.out_theta], [[t.Sigma for t in th] for th in out.out_theta],
-                   [d.njs for d in out.out_dp], [d.alpha for d in out.out_dp], out.out_hyper, out.out_sep, out.out_r)
+## bh_snap and bh_outsnap (bit-for-bit comparisons) are in TestHelpers.jl
 
 ## the sweep as it was before Phase 7 (no labels / hold keywords), step for step
 function bh_ref_sweep!(rng, state, input, D; sweep)

@@ -1,4 +1,4 @@
-export dpm_init, dpm_chain!, dpm_dump!, dpm!
+export dpm_init, dpm_chain!, dpm_dump!, dpm!, dpm_save, dpm_load, dpm_load_state, dpm_combine_outputs
 
 ## initialize, chain, dump, etc.
 
@@ -338,45 +338,56 @@ end
 ## 6. write to disk and dump?
 ##
 
-## dump output to disk and continue chain
-## new: JLD2 version
-## TODO: Check for consistency with chain_dpm.jl
+## --------------------------------------------------------------------------- #
+## saving and loading (JLD2)
+##
+## A file holds "state" and "input" (the latest saved) and one entry per output batch, keyed
+## "out-<a>:<b>": the batch holds sweeps a..b of the chain (a = out.sweep0 + 1, b = the chain's
+## sweep count when it was saved).
+
+save_path(fname::AbstractString, dir::AbstractString) = joinpath(dir, fname * ".jld2")
+
+"""
+    dpm_save(state, input, out; fname = "out", dir = "./") -> path
+
+Save `out` to the JLD2 file `joinpath(dir, fname * ".jld2")` under the key `"out-<a>:<b>"`, where
+`a = out.sweep0 + 1` and `b` is the number of sweeps the chain has run, together with `state`
+and `input`. If the file exists, the batch is added to it and `"state"` and `"input"` are
+replaced by the ones passed. Runs no sweeps. Throws an `ArgumentError` if `out` holds no sweeps
+(for example straight after `dpm_init`). Read the file back with `dpm_load` and join its batches
+with `dpm_combine_outputs`.
+"""
+function dpm_save(state::GibbsState, input::GibbsInput, out::GibbsOut; fname::String="out", dir::String="./")
+    out_m = state.state_sampler.batch_m
+    out_m > out.sweep0 ||
+        throw(ArgumentError("dpm_save: out holds no sweeps (the chain has run $out_m sweeps and out starts after sweep $(out.sweep0)); run dpm! first"))
+    batch_key = "out-$(out.sweep0 + 1):$(out_m)"
+    filename = save_path(fname, dir)
+    if isfile(filename)
+        if input.params.verbose println("Updating existing file $filename...") end
+        existing_data = load(filename)
+        existing_data["state"] = state
+        existing_data["input"] = input
+        existing_data[batch_key] = out
+        save(filename, existing_data)
+    else
+        if input.params.verbose println("Creating new file $filename...") end
+        save(filename, Dict("state" => state, "input" => input, batch_key => out))
+    end
+    return filename
+end
+
+"""
+    dpm_dump!(state, input, out; fname = "out", dir = "./", rng) -> (state, input, out_new)
+
+Save `out` with `dpm_save`, then run `input.params.M` more sweeps into a new output and return
+it. Use it to run a long chain in batches without keeping every draw in memory. To save without
+sampling, call `dpm_save`.
+"""
 function dpm_dump!(state::GibbsState, input::GibbsInput, out::GibbsOut;
                    fname::String="out", dir::String="./", rng::AbstractRNG=Random.default_rng())
-    old_m = state.state_sampler.batch_m
-    out_m = state.state_sampler.batch_m
-    out_1 = old_m - input.params.M + 1
-    filename = dir * fname * ".jld2"
-    if isfile(filename)
-        ## 1. append to existing file
-        if input.params.verbose println("Updating existing file...") end
-        
-        # Load existing data
-        existing_data = load(filename)
-        
-        # Update state
-        existing_data["state"] = state
-        
-        # Add new output batch
-        batch_key = "out-$(out_1):$(out_m)"
-        existing_data[batch_key] = out
-        
-        # Save updated data
-        save(filename, existing_data)
-        
-    else
-        ## 2. create new file
-        if input.params.verbose println("Creating new file $filename...") end
-        
-        batch_key = "out-$(out_1):$(out_m)"
-        save_data = Dict(
-            "state" => state,
-            "input" => input,
-            batch_key => out
-        )
-        save(filename, save_data)
-    end
-    ## 3. run sampler with empty out
+    dpm_save(state, input, out; fname=fname, dir=dir)
+    ## run the sampler into a new output
     out = GibbsOut(input.params)
     out.sweep0 = state.state_sampler.batch_m
     GC.gc()
@@ -386,27 +397,33 @@ function dpm_dump!(state::GibbsState, input::GibbsInput, out::GibbsOut;
     dpm_sampler = set_sampler(input.params.model)
     if input.params.verbose println("Continuing from last state...") end
     state, input, out = dpm_sampler( state, input, out, rng=rng)
+    input.params.model == "marginal" && warn_separated(out)
     warn_adapting(state, input.params)
     return (state, input, out)
 end
 
-## new: load saved results from disk
+"""
+    dpm_load(fname = "out", dir = "./") -> (state, input, out)
+
+Load a file written by `dpm_save` or `dpm_dump!`. With one saved batch, `out` is that batch;
+with several, it is a `Dict` from batch key to batch, which `dpm_combine_outputs` joins.
+"""
 function dpm_load(fname::String="out", dir::String="./")
-    filename = dir * fname * ".jld2"
-    
+    filename = save_path(fname, dir)
+
     if !isfile(filename)
         error("File $filename does not exist!")
     end
-    
+
     data = load(filename)
-    
+
     # Extract core objects
     state = data["state"]
     input = data["input"]
-    
+
     # Find all output batches
     output_keys = filter(k -> startswith(string(k), "out-"), keys(data))
-    
+
     if length(output_keys) == 1
         # Single batch
         out = data[first(output_keys)]
@@ -421,36 +438,66 @@ function dpm_load(fname::String="out", dir::String="./")
     end
 end
 
-## new: convenience function to load just the final state
+"""
+    dpm_load_state(fname = "out", dir = "./") -> state
+
+The last saved state in a file written by `dpm_save` or `dpm_dump!`.
+"""
 function dpm_load_state(fname::String="out", dir::String="./")
-    filename = dir * fname * ".jld2"
-    
+    filename = save_path(fname, dir)
+
     if !isfile(filename)
         error("File $filename does not exist!")
     end
-    
+
     return load(filename, "state")
 end
 
-## new: convenience function to combine multiple output batches
+## the sweep range a:b of a batch key "out-<a>:<b>"
+function batch_range(key)
+    m = match(r"^out-(\d+):(\d+)$", string(key))
+    m === nothing && throw(ArgumentError("dpm_combine_outputs: batch key $(repr(key)) is not of the form \"out-<a>:<b>\""))
+    a, b = parse(Int, m[1]), parse(Int, m[2])
+    1 <= a <= b || throw(ArgumentError("dpm_combine_outputs: batch key $(repr(key)) has an empty sweep range"))
+    return a, b
+end
+
+"""
+    dpm_combine_outputs(outputs::Dict) -> GibbsOut
+
+Join the output batches that `dpm_load` returns (keys `"out-<a>:<b>"`) into one `GibbsOut`, in
+sweep order. The result is new: no batch is changed. Its `sweep0` is the first batch's `a - 1`,
+so dropping the first batches (for example the burn-in) is allowed.
+
+Throws an `ArgumentError` when a key does not parse, when a batch disagrees with its key
+(`out.sweep0 != a - 1`, or `length(out.out_dp) * thin != b - a + 1`), when `thin` or
+`latent_thin` differ between batches, or when the batches overlap or leave a gap.
+"""
 function dpm_combine_outputs(outputs::Dict)
-    if length(outputs) == 1
-        return first(values(outputs))
+    isempty(outputs) && throw(ArgumentError("dpm_combine_outputs: no batches"))
+    batches = sort([(batch_range(k)..., string(k), v) for (k, v) in outputs], by=first)
+    thin, latent_thin = batches[1][4].thin, batches[1][4].latent_thin
+    prev_b = 0
+    for (i, (a, b, key, out)) in enumerate(batches)
+        (out.thin == thin && out.latent_thin == latent_thin) ||
+            throw(ArgumentError("dpm_combine_outputs: batch $key has thin = $(out.thin), latent_thin = $(out.latent_thin); batch $(batches[1][3]) has thin = $thin, latent_thin = $latent_thin"))
+        out.sweep0 == a - 1 ||
+            throw(ArgumentError("dpm_combine_outputs: batch $key starts after sweep $(out.sweep0) (out.sweep0), not $(a - 1) as its key says"))
+        length(out.out_dp) * thin == b - a + 1 ||
+            throw(ArgumentError("dpm_combine_outputs: batch $key holds $(length(out.out_dp)) draws at thin = $thin, which is $(length(out.out_dp) * thin) sweeps, not the $(b - a + 1) its key says"))
+        if i > 1
+            a <= prev_b &&
+                throw(ArgumentError("dpm_combine_outputs: batches $(batches[i-1][3]) and $key overlap"))
+            a == prev_b + 1 ||
+                throw(ArgumentError("dpm_combine_outputs: sweeps $(prev_b + 1):$(a - 1) are missing between batches $(batches[i-1][3]) and $key"))
+        end
+        prev_b = b
     end
-    
-    # Sort by batch number and combine
-    sorted_keys = sort(collect(keys(outputs)))
-    combined_out = outputs[sorted_keys[1]]
-    
-    for key in sorted_keys[2:end]
-        batch_out = outputs[key]
-        append!(combined_out.out_data, batch_out.out_data)
-        append!(combined_out.out_dp, batch_out.out_dp)
-        append!(combined_out.out_theta, batch_out.out_theta)
-        append!(combined_out.out_labels, batch_out.out_labels)
-    end
-    
-    return combined_out
+    outs = [x[4] for x in batches]
+    ## new vectors (the draws themselves are shared, not copied)
+    joined(f) = foldl((r, o) -> append!(r, getfield(o, f)), outs[2:end]; init=copy(getfield(outs[1], f)))
+    return GibbsOut(joined(:out_data), joined(:out_dp), joined(:out_theta), joined(:out_labels),
+                    joined(:out_hyper), joined(:out_sep), joined(:out_r), thin, latent_thin, batches[1][1] - 1)
 end
 
     

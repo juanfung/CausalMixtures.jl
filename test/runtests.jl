@@ -40,6 +40,7 @@ result = @testset "CausalMixtures.jl Tests" begin
     include("test_ridge_block.jl")
     include("test_collapsed_move.jl")
     include("test_burnin_hold.jl")  # Phase 7 (F6)
+    include("test_save_load.jl")
     include("test_effects.jl")
     include("test_observed_data.jl")
     include("test_simulate_selection.jl")
