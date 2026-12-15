@@ -141,7 +141,8 @@ Default priors (candidate C3 of `docs/priors.md`) for a model with `kx` outcome-
 and `kz` selection-equation columns. The coefficient vector is `beta = (gamma, beta1, beta0)`,
 of length `ktot = kz + 2kx`, in the column order of the model matrices.
 
-**The defaults are on the standardized scale: run the sampler with `scale_data = (true, true)`.**
+**The defaults are on the standardized scale: run the sampler with `scale_data = (true, true)`,
+the `InputParams` default.**
 On raw data with sd(y) far from 1 they shrink the coefficients too much.
 
 | Parameter | Prior | Why |

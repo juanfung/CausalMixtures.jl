@@ -48,6 +48,10 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## --------------------------------------------------------------------------- #
 ## Parameters
 
+## The keyword constructor's defaults are model = "marginal" and scale_data = (true, true), the
+## scale the default priors (setup_default_priors) are built for. Before 2026-12 they were "dpm"
+## and (false, false); the 3-argument positional form InputParams(M, scale_data, verbose) still
+## gives model = "dpm".
 ## M iterations; save the component parameters every `thin`-th iteration and the latent data
 ## and labels every `latent_thin`-th iteration (0 = never). `slopes` is the slope mode of the
 ## Design A sampler (model = "marginal"): :common (shared covariate slopes, the DPM over the
@@ -78,7 +82,9 @@ InputData(; y=ScaleData(a=[0.0]), d=[0], lower=[0.0], upper=[0.0], Hmat=sparse([
 ## burn-in: run more than collapsed_adapt sweeps and drop at least the first collapsed_adapt of them,
 ## e.g. effects(...; burn) with burn * thin >= collapsed_adapt for a chain saved from sweep 1 (dpm!
 ## and effects warn otherwise). Like `sigma_scale`, the model-dependent default is set by the keyword
-## constructor: setting p.model after construction does not recompute it.
+## constructor: setting p.model after construction does not recompute it. For example,
+## p = InputParams(); p.model = "dpm" keeps sigma_scale = :hier, and dpm_init throws: pass the
+## model to the constructor.
 ## `burnin_hold` (Phase 7, F6): during the chain's first H sweeps (counted over dpm! calls) the
 ## marginal sampler holds the shared slopes b and the hierarchical intercept hyperparameters (m,
 ## tau2) at a one-cluster fit computed before sweep 1 (src/dpm_marginal.jl, "the burn-in hold").
@@ -201,7 +207,8 @@ InputParams(; M=100, scale_data=(true,true), verbose=true, model="marginal", thi
             burnin_hold=:auto) =
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
                 sigma_scale, Float64(r_shape), Float64(r_rate), collapsed_move, collapsed_steps, collapsed_adapt, burnin_hold)
-## set default model to dpm; no burn-in hold, as for the other positional forms
+## the 3-argument positional form: model = "dpm" (the keyword default before 2026-12) and no
+## burn-in hold, as for the other positional forms
 InputParams(m, s, v) = InputParams(M=m, scale_data=s, verbose=v, model="dpm", burnin_hold=0)
 
 ## --------------------------------------------------------------------------- #
