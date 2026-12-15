@@ -75,3 +75,20 @@ end
     @test input_params.scale_data == (true, true)
     @test input_params.verbose == true
 end
+
+# The keyword defaults: model = "marginal" with scale_data = (true, true) (2026-12)
+@testset "InputParams keyword defaults" begin
+    p = CausalMixtures.InputParams()
+    @test p.model == "marginal" && p.scale_data == (true, true)
+    @test p.sigma_scale == :hier && p.collapsed_move == :all
+    @test p.burnin_hold === :auto && CausalMixtures.hold_sweeps(p) == 500
+    ## the model-dependent defaults follow the model keyword; scale_data does not depend on it
+    pd = CausalMixtures.InputParams(model = "dpm")
+    @test pd.sigma_scale == :fixed && pd.collapsed_move == :none && CausalMixtures.hold_sweeps(pd) == 0
+    @test pd.scale_data == (true, true)
+    ## the positional form keeps model = "dpm"
+    @test CausalMixtures.InputParams(5, (false, false), false).model == "dpm"
+    ## InputParams() is InputParams(model = "marginal", scale_data = (true, true)), field by field
+    q = CausalMixtures.InputParams(model = "marginal", scale_data = (true, true))
+    @test all(f -> getfield(p, f) === getfield(q, f), fieldnames(CausalMixtures.InputParams))
+end

@@ -131,9 +131,9 @@ end
     end
     for model in ("gaussian", "dpm", "blocked", "fmn")
         pr = setup_default_priors(BH_RAW; J = model == "gaussian" ? 1 : 3, slopes=:cluster)
-        p = CMB.InputParams(M=5, verbose=false, model=model, burnin_hold=5)
+        p = CMB.InputParams(M=5, scale_data=(false, false), verbose=false, model=model, burnin_hold=5)
         @test_throws ArgumentError CMB.dpm_init(BH_RAW, pr, p)
-        p = CMB.InputParams(M=5, verbose=false, model=model)       # the default :auto: no error
+        p = CMB.InputParams(M=5, scale_data=(false, false), verbose=false, model=model)       # the default :auto: no error
         @test bh_quiet(() -> CMB.dpm_init(BH_RAW, pr, p)) isa Tuple
     end
     ## a hold set after dpm_init on a model without one: dpm! throws before sampling

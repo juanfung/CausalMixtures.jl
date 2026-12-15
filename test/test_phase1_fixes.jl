@@ -90,7 +90,7 @@ end
     for model in ("dpm", "fmn", "blocked", "marginal")
         seed_global!()
         priors = setup_default_priors(2, 3, J=3, slopes = model == "marginal" ? :common : :cluster)
-        params = CausalMixtures.InputParams(M=1, verbose=false, model=model)
+        params = CausalMixtures.InputParams(M=1, scale_data=(false, false), verbose=false, model=model)
         state, input, out = CausalMixtures.dpm_init(raw, priors, params)
         state.state_data.y1[1] = 1e4
         state.state_data.y0[1] = -1e4
@@ -112,7 +112,7 @@ end
     priors = setup_default_priors(2, 3, J=30)
     for model in ("dpm", "fmn", "blocked", "marginal")
         seed_global!()
-        params = CausalMixtures.InputParams(M=3, verbose=false, model=model)
+        params = CausalMixtures.InputParams(M=3, scale_data=(false, false), verbose=false, model=model)
         state, input, out = CausalMixtures.dpm_init(raw, priors, params)
         dp = state.state_dp
         @test sort(collect(keys(dp.njs))) == collect(1:dp.J)
@@ -142,7 +142,7 @@ end
                                            CausalMixtures.PriorSigma(rho=7, R=R)))
     for model in ("dpm", "blocked")
         seed_global!()
-        params = CausalMixtures.InputParams(M=2, verbose=false, model=model)
+        params = CausalMixtures.InputParams(M=2, scale_data=(false, false), verbose=false, model=model)
         state, input, out = CausalMixtures.dpm_init(raw, priors, params)
         pb = input.priors.prior_theta.prior_beta
         @test pb.Vinv
@@ -160,7 +160,7 @@ end
     data = generate_hedonic_data(100, 7)
     raw = CausalMixtures.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
     priors = setup_default_priors(2, 3, J=6)
-    params = CausalMixtures.InputParams(M=20, verbose=false, model="blocked")
+    params = CausalMixtures.InputParams(M=20, scale_data=(false, false), verbose=false, model="blocked")
     seed_global!()
     state, input, out = CausalMixtures.dpm!(CausalMixtures.dpm_init(raw, priors, params)...)
     M = params.M
@@ -190,7 +190,7 @@ end
     raw_xz = CausalMixtures.RawData(yf, @formula(D_obs ~ X + Z), df)
     raw_zx = CausalMixtures.RawData(yf, @formula(D_obs ~ Z + X), df)
     priors = setup_default_priors(2, 3, J=1)
-    params = CausalMixtures.InputParams(M=25, verbose=false, model="gaussian")
+    params = CausalMixtures.InputParams(M=25, scale_data=(false, false), verbose=false, model="gaussian")
 
     seed_global!()
     _, in_xz, out_xz = CausalMixtures.dpm!(CausalMixtures.dpm_init(raw_xz, priors, params)...)
@@ -250,7 +250,7 @@ end
         seed_global!()
         priors = setup_default_priors(2, 3, J = model == "gaussian" ? 1 : 3, slopes = model == "marginal" ? :common : :cluster)
         state, input, out = CausalMixtures.dpm_init(raw, priors,
-                                CausalMixtures.InputParams(M=3, verbose=false, model=model))
+                                CausalMixtures.InputParams(M=3, scale_data=(false, false), verbose=false, model=model))
         latent = copy(state.state_data)
         state, input, out = CausalMixtures.dpm!(state, input, out; test=true)
         @test state.state_data.dstar == latent.dstar
@@ -291,7 +291,7 @@ end
     data = generate_hedonic_data(60, 5)
     raw = CausalMixtures.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
     seed_global!()
-    params = CausalMixtures.InputParams(M=6, verbose=false, model="dpm")
+    params = CausalMixtures.InputParams(M=6, scale_data=(false, false), verbose=false, model="dpm")
     state, input, out = CausalMixtures.dpm!(CausalMixtures.dpm_init(raw, setup_default_priors(2, 3, J=3), params)...)
     V0 = Matrix(Diagonal(collect(1.0:7.0)))
     sig = input.priors.prior_theta.prior_Sigma
@@ -317,10 +317,10 @@ end
     priors = setup_default_priors(2, 3, J=3, slopes=:cluster)
     ## priors built for :cluster with the default slopes = :common: warn about the mismatch
     @test_logs (:warn, r"slopes") CausalMixtures.dpm_init(raw, priors,
-        CausalMixtures.InputParams(M=1, verbose=false, model="marginal"))
+        CausalMixtures.InputParams(M=1, scale_data=(false, false), verbose=false, model="marginal"))
     @test_logs CausalMixtures.dpm_init(raw, setup_default_priors(2, 3, J=3, slopes=:common),
-        CausalMixtures.InputParams(M=1, verbose=false, model="marginal"))
-    @test_logs CausalMixtures.dpm_init(raw, priors, CausalMixtures.InputParams(M=1, verbose=false, model="blocked"))
+        CausalMixtures.InputParams(M=1, scale_data=(false, false), verbose=false, model="marginal"))
+    @test_logs CausalMixtures.dpm_init(raw, priors, CausalMixtures.InputParams(M=1, scale_data=(false, false), verbose=false, model="blocked"))
 end
 
 @testset "NobileWishart matches brute-force IW draws conditioned on sigma11 = 1" begin

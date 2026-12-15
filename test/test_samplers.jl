@@ -13,7 +13,7 @@ data_test = CausalMixtures.generate_hedonic_data(200, 1111)
                                            data_test.formulas.formula_d, data_test.df)
     ## the move off: @test_nowarn on 5 sweeps, which with the gaussian default (collapsed_move = :all,
     ## Phase 6f) would all be adaptive and dpm! would warn
-    params_gaussian = CausalMixtures.InputParams(M=5, verbose=false, model="gaussian", collapsed_move=:none)
+    params_gaussian = CausalMixtures.InputParams(M=5, scale_data=(false, false), verbose=false, model="gaussian", collapsed_move=:none)
 
     # pre-declare for scoping
     init_gaussian = nothing
@@ -33,7 +33,7 @@ end
     priors_test = CausalMixtures.setup_default_priors(2, 3, alpha_shape=0)
     raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y, 
                                            data_test.formulas.formula_d, data_test.df)
-    params_fmn = CausalMixtures.InputParams(M=5, verbose=false, model="fmn")
+    params_fmn = CausalMixtures.InputParams(M=5, scale_data=(false, false), verbose=false, model="fmn")
     
     # pre-declaring
     init_fmn = nothing
@@ -52,20 +52,20 @@ end
 @testset "FMN: alpha is fixed, dpm_init warns about a Gamma prior" begin
     raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y,
                                            data_test.formulas.formula_d, data_test.df)
-    params_fmn = CausalMixtures.InputParams(M=5, verbose=false, model="fmn")
+    params_fmn = CausalMixtures.InputParams(M=5, scale_data=(false, false), verbose=false, model="fmn")
     pr = CausalMixtures.setup_default_priors(2, 3)              # alpha_shape = 2 by default
     @test pr.prior_dp.alpha_shape == 2.0
     @test_logs (:warn, r"model = \"fmn\" holds alpha fixed at prior_dp.alpha = 1.0") CausalMixtures.dpm_init(raw_data_test, pr, params_fmn)
     @test_nowarn CausalMixtures.dpm_init(raw_data_test, CausalMixtures.setup_default_priors(2, 3, alpha_shape=0), params_fmn)
     ## the other models do not warn about alpha
-    @test_nowarn CausalMixtures.dpm_init(raw_data_test, pr, CausalMixtures.InputParams(M=5, verbose=false, model="blocked"))
+    @test_nowarn CausalMixtures.dpm_init(raw_data_test, pr, CausalMixtures.InputParams(M=5, scale_data=(false, false), verbose=false, model="blocked"))
 end
 
 @testset "Blocked Sampler Smoke Test" begin
     priors_test = CausalMixtures.setup_default_priors(2, 3)
     raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y, 
                                            data_test.formulas.formula_d, data_test.df)
-    params_blocked = CausalMixtures.InputParams(M=5, verbose=false, model="blocked")
+    params_blocked = CausalMixtures.InputParams(M=5, scale_data=(false, false), verbose=false, model="blocked")
     
     # pre-declare variables to avoid scoping issues
     init_blocked = nothing
@@ -87,7 +87,7 @@ end
     priors_test = CausalMixtures.setup_default_priors(2, 3)
     raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y, 
                                            data_test.formulas.formula_d, data_test.df)
-    params_dpm = CausalMixtures.InputParams(M=5, verbose=false, model="dpm")
+    params_dpm = CausalMixtures.InputParams(M=5, scale_data=(false, false), verbose=false, model="dpm")
     
     # pre-declare
     init_dpm = nothing
@@ -108,7 +108,7 @@ end
     priors_test = CausalMixtures.setup_default_priors(2, 3)
     raw_data_test = CausalMixtures.RawData(data_test.formulas.formula_y, 
                                            data_test.formulas.formula_d, data_test.df)
-    params_test = CausalMixtures.InputParams(M=10, verbose=false, model="blocked")
+    params_test = CausalMixtures.InputParams(M=10, scale_data=(false, false), verbose=false, model="blocked")
     
     init_test = nothing
     out_test = nothing

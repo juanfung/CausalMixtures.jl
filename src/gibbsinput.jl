@@ -194,7 +194,7 @@ InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step
     InputParams(M, scale_data, verbose, model, thin, latent_thin, slopes, label_step, sigma23_step, hierarchical, ridge_block,
                 sigma_scale, r_shape, r_rate, :none, 1, 1000, 0)
 
-InputParams(; M=100, scale_data=(false,false), verbose=true, model="dpm", thin=1, latent_thin=0, slopes=:common,
+InputParams(; M=100, scale_data=(true,true), verbose=true, model="marginal", thin=1, latent_thin=0, slopes=:common,
             label_step=:r2, sigma23_step=false, hierarchical=true, ridge_block=false,
             sigma_scale=(model in ("marginal", "gaussian") ? :hier : :fixed), r_shape=2.0, r_rate=2 / 0.153,
             collapsed_move=(model in ("marginal", "gaussian") ? :all : :none), collapsed_steps=1, collapsed_adapt=1000,

@@ -240,8 +240,8 @@ end
 end
 
 @testset "wiring: defaults and validation" begin
-    p = CMC.InputParams()
-    @test p.collapsed_move == :none && p.collapsed_steps == 1 && p.collapsed_adapt == 1000
+    p = CMC.InputParams()                                                 # model = "marginal"
+    @test p.collapsed_move == :all && p.collapsed_steps == 1 && p.collapsed_adapt == 1000
     ## :all is the default for marginal (Phase 6e) and gaussian (Phase 6f), :none for the others
     @test CMC.InputParams(model="marginal").collapsed_move == :all
     @test CMC.InputParams(model="gaussian").collapsed_move == :all
@@ -262,27 +262,27 @@ end
     data = generate_hedonic_data(30, 1)
     raw = CMC.RawData(data.formulas.formula_y, data.formulas.formula_d, data.df)
     for model in ("dpm", "blocked", "fmn")
-        p = CMC.InputParams(M=1, verbose=false, model=model, collapsed_move=:outcome)
+        p = CMC.InputParams(M=1, scale_data=(false, false), verbose=false, model=model, collapsed_move=:outcome)
         @test_throws ArgumentError CMC.dpm_init(raw, setup_default_priors(raw; slopes=:cluster), p)
     end
     ## no intercept column: throws when the move is on, fine when off
     raw0 = CMC.RawData(CMC.StatsModels.@formula(Y_obs ~ 0 + X), data.formulas.formula_d, data.df)
     pr0 = setup_default_priors(raw0; slopes=:cluster)
-    p0 = CMC.InputParams(M=1, verbose=false, model="marginal", slopes=:cluster, hierarchical=false, collapsed_move=:outcome)
+    p0 = CMC.InputParams(M=1, scale_data=(false, false), verbose=false, model="marginal", slopes=:cluster, hierarchical=false, collapsed_move=:outcome)
     @test_throws ArgumentError CMC.dpm_init(raw0, pr0, p0)
     p0.collapsed_move = :none
     @test CMC.dpm_init(raw0, pr0, p0) isa Tuple
     ## with the marginal default (Phase 6e) the message names the default and the way out
-    p0 = CMC.InputParams(M=1, verbose=false, model="marginal", slopes=:cluster, hierarchical=false)
+    p0 = CMC.InputParams(M=1, scale_data=(false, false), verbose=false, model="marginal", slopes=:cluster, hierarchical=false)
     err = try CMC.dpm_init(raw0, pr0, p0); nothing catch e; e end
     @test err isa ArgumentError && occursin("default for model = \"marginal\"", err.msg) &&
           occursin("collapsed_move = :none", err.msg) && occursin("intercept", err.msg)
-    p0 = CMC.InputParams(M=1, verbose=false, model="marginal", slopes=:cluster, hierarchical=false, collapsed_move=:none)
+    p0 = CMC.InputParams(M=1, scale_data=(false, false), verbose=false, model="marginal", slopes=:cluster, hierarchical=false, collapsed_move=:none)
     @test CMC.dpm_init(raw0, pr0, p0) isa Tuple
     ## the same for the gaussian default (Phase 6f): formulas without an intercept, which the
     ## gaussian sampler ran before 6f, now error at dpm_init unless the move is turned off
     pr0g = setup_default_priors(raw0; J=1)
-    p0 = CMC.InputParams(M=1, verbose=false, model="gaussian")
+    p0 = CMC.InputParams(M=1, scale_data=(false, false), verbose=false, model="gaussian")
     err = try CMC.dpm_init(raw0, pr0g, p0); nothing catch e; e end
     @test err isa ArgumentError && occursin("default for model = \"gaussian\" since Phase 6f", err.msg) &&
           occursin("collapsed_move = :none", err.msg) && occursin("intercept", err.msg)
@@ -291,9 +291,9 @@ end
     err = try CMC.dpm_init(raw0z, setup_default_priors(raw0z; J=1), p0); nothing catch e; e end
     @test err isa ArgumentError && occursin("default for model = \"gaussian\"", err.msg)
     ## an explicit :outcome is not called the default
-    err = try CMC.dpm_init(raw0, pr0g, CMC.InputParams(M=1, verbose=false, model="gaussian", collapsed_move=:outcome)); nothing catch e; e end
+    err = try CMC.dpm_init(raw0, pr0g, CMC.InputParams(M=1, scale_data=(false, false), verbose=false, model="gaussian", collapsed_move=:outcome)); nothing catch e; e end
     @test err isa ArgumentError && !occursin("default", err.msg) && occursin("collapsed_move = :none", err.msg)
-    p0 = CMC.InputParams(M=1, verbose=false, model="gaussian", collapsed_move=:none)
+    p0 = CMC.InputParams(M=1, scale_data=(false, false), verbose=false, model="gaussian", collapsed_move=:none)
     @test CMC.dpm_init(raw0, pr0g, p0) isa Tuple
     @test CMC.dpm!(CMC.dpm_init(raw0, pr0g, p0)...) isa Tuple
     ## a state built for the move gets a k x k identity proposal

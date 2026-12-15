@@ -11,7 +11,7 @@ using .TestHelpers
     raw_xz = CausalMixtures.RawData(@formula(Y_obs ~ X), @formula(D_obs ~ X + Z), df)
     raw_zx = CausalMixtures.RawData(@formula(Y_obs ~ X), @formula(D_obs ~ Z + X), df)
     priors = setup_default_priors(2, 3, J=3)
-    params = CausalMixtures.InputParams(M=8, verbose=false, model="dpm")
+    params = CausalMixtures.InputParams(M=8, scale_data=(false, false), verbose=false, model="dpm")
     seed_global!()
     _, in_xz, out_xz = CausalMixtures.dpm!(CausalMixtures.dpm_init(raw_xz, priors, params)...)
     _, in_zx, _ = CausalMixtures.dpm_init(raw_zx, priors, params)

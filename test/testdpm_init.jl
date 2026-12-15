@@ -10,14 +10,14 @@ using CausalMixtures, DataFrames, StatsModels
     raw_data = CausalMixtures.RawData(y_form, d_form, df)
     ## kx = kz = 3, so ktot = 9; PriorTheta() defaults (2-dim beta, rho = 1) are not valid here
     prior = CausalMixtures.setup_default_priors(3, 3, J = 20)
-    param = CausalMixtures.InputParams(M = 1, scale_data = (true, true), verbose = true)
+    param = CausalMixtures.InputParams(model = "dpm", M = 1, scale_data = (true, true), verbose = true)
     state, input, output = CausalMixtures.dpm_init(raw_data, prior, param)
     @test state isa CausalMixtures.GibbsState
     @test input isa CausalMixtures.GibbsInput
     @test output isa CausalMixtures.GibbsOut
     
     # Test with different input scenarios
-    param = CausalMixtures.InputParams(M = 1000, scale_data = (true, true), verbose = false)
+    param = CausalMixtures.InputParams(model = "dpm", M = 1000, scale_data = (true, true), verbose = false)
     state, input, output = CausalMixtures.dpm_init(raw_data, prior, param)
     @test state isa CausalMixtures.GibbsState
     @test input isa CausalMixtures.GibbsInput

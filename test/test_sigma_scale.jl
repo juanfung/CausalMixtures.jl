@@ -72,7 +72,7 @@ end
 
     @testset "option wiring: r starts at the priors' R, is saved, and both samplers run" begin
         ## the default (Phase 6b): :hier for marginal and gaussian, :fixed for the samplers without it
-        @test CMS.InputParams().sigma_scale == :fixed                       # model = "dpm"
+        @test CMS.InputParams().sigma_scale == :hier                        # model = "marginal"
         @test CMS.InputParams(model="marginal").sigma_scale == :hier
         @test CMS.InputParams(model="gaussian").sigma_scale == :hier
         @test CMS.InputParams(model="blocked").sigma_scale == :fixed
@@ -107,6 +107,6 @@ end
         st, input, out = CMS.dpm!(CMS.dpm_init(raw, setup_default_priors(raw), p; rng=Xoshiro(3))...; rng=Xoshiro(3))
         @test isempty(st.state_hyper.r) && all(isempty, out.out_r) && CMS.sigma_R(st, input) === input.priors.prior_theta.prior_Sigma.R
         @test_throws ArgumentError CMS.dpm_init(raw, setup_default_priors(raw),
-            CMS.InputParams(M=5, verbose=false, model="blocked", sigma_scale=:hier); rng=Xoshiro(1))
+            CMS.InputParams(M=5, scale_data=(false, false), verbose=false, model="blocked", sigma_scale=:hier); rng=Xoshiro(1))
     end
 end
