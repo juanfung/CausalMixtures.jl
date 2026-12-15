@@ -174,27 +174,37 @@ function ppd_design(input::GibbsInput, znew::AbstractVector{<:Real})
 end
 
 """
-    rand_ppd([rng], out, input, xnew, wnew) -> 3 x S matrix
-    rand_ppd([rng], out, input, znew)
+    rand_ppd([rng], out, input, xnew, wnew; burn = 0) -> 3 x (S - burn) matrix
+    rand_ppd([rng], out, input, znew; burn = 0)
 
 Posterior predictive draws of a NEW unit's latent triple (d*, y1, y0) at covariates
-(`xnew`, `wnew`), one per saved draw, on the sampler's (standardized) scale. Pass the result to
-`dpm_ate` for the new unit's individual gain y1 - y0.
+(`xnew`, `wnew`), one per saved draw after the first `burn`, on the sampler's (standardized)
+scale. Pass the result to `dpm_ate` for the new unit's individual gain y1 - y0.
+
+`burn` drops the first `burn` of the S saved draws, as in `effects`, and `rand_ppd` warns in the
+same cases `effects` does: when a kept draw comes from the collapsed move's adaptive sweeps or the
+burn-in hold. It must be in `0:S-1`.
 
 These are *predictive* draws for one individual: their spread includes the unit's own errors, so
 it depends on sigma23 (which the data do not identify) and is far wider than the uncertainty
 about an average effect. Do not read their quantiles as credible intervals for the ATE or the
 TT: use `effects` and `effects_summary` for those.
 """
-rand_ppd(rng::AbstractRNG, out::GibbsOut, input::GibbsInput, znew::AbstractVector{<:Real}) =
-    rand_ppd(rng, out, input, ppd_design(input, znew))
+rand_ppd(rng::AbstractRNG, out::GibbsOut, input::GibbsInput, znew::AbstractVector{<:Real}; burn::Integer=0) =
+    rand_ppd(rng, out, input, ppd_design(input, znew); burn=burn)
 
-rand_ppd(rng::AbstractRNG, out::GibbsOut, input::GibbsInput, xnew::AbstractVector{<:Real}, wnew::AbstractVector{<:Real}) =
-    rand_ppd(rng, out, input, ppd_design(input, xnew, wnew))
+rand_ppd(rng::AbstractRNG, out::GibbsOut, input::GibbsInput, xnew::AbstractVector{<:Real}, wnew::AbstractVector{<:Real};
+         burn::Integer=0) =
+    rand_ppd(rng, out, input, ppd_design(input, xnew, wnew); burn=burn)
 
-rand_ppd(out::GibbsOut, input::GibbsInput, args...) = rand_ppd(Random.default_rng(), out, input, args...)
+rand_ppd(out::GibbsOut, input::GibbsInput, args...; kw...) = rand_ppd(Random.default_rng(), out, input, args...; kw...)
 
-function rand_ppd(rng::AbstractRNG, out::GibbsOut, input::GibbsInput, hnew::SparseMatrixCSC{Float64,Int64})
+function rand_ppd(rng::AbstractRNG, out::GibbsOut, input::GibbsInput, hnew::SparseMatrixCSC{Float64,Int64};
+                  burn::Integer=0)
+    S = length(out.out_dp)
+    0 <= burn < S || throw(ArgumentError("rand_ppd: burn must be in 0:$(S - 1) for an output with S = $S saved draws, got $burn"))
+    warn_burn_adapt(out, input.params, burn, "rand_ppd")
+    out = burn == 0 ? out : drop_draws(out, burn)
     if input.params.model == "dpm"
         ppd = rand_dpm(rng, out, input.priors.prior_theta, hnew)
     elseif input.params.model == "marginal"
@@ -209,6 +219,16 @@ function rand_ppd(rng::AbstractRNG, out::GibbsOut, input::GibbsInput, hnew::Spar
         error("No method for model $(input.params.model)!")
     end
     return ppd
+end
+
+## a shallow sub-output of the saved draws burn + 1 : S (the draws are shared, not copied), for
+## rand_ppd; saved draw s of it is draw burn + s of out. The latent data and labels are left out.
+function drop_draws(out::GibbsOut, burn::Integer)
+    r = (burn + 1):length(out.out_dp)
+    keep(v) = v[intersect(r, eachindex(v))]
+    return GibbsOut(similar(out.out_data, 0), keep(out.out_dp), keep(out.out_theta), similar(out.out_labels, 0),
+                    keep(out.out_hyper), keep(out.out_sep), keep(out.out_r), out.thin, out.latent_thin,
+                    out.sweep0 + burn * out.thin)
 end
 
 """

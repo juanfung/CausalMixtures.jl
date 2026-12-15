@@ -199,7 +199,8 @@ end
 ## Phase 7: the same for the burn-in hold's sweeps 1..H (H = hold_sweeps(p)). The threshold is the
 ## larger of collapsed_adapt (move on) and H (hold on); the message names the one(s) the first
 ## kept draw falls in. (An output run with dpm!(...; test = true) had no hold, but may still warn.)
-function warn_burn_adapt(out::GibbsOut, p::InputParams, burn::Integer)
+## `caller` starts the message (rand_ppd also calls this).
+function warn_burn_adapt(out::GibbsOut, p::InputParams, burn::Integer, caller::AbstractString="effects")
     a = p.collapsed_move == :none ? 0 : p.collapsed_adapt
     h = hold_sweeps(p)
     thr = max(a, h)
@@ -211,7 +212,7 @@ function warn_burn_adapt(out::GibbsOut, p::InputParams, burn::Integer)
         why = String[]
         first <= a && push!(why, "collapsed_move = :$(p.collapsed_move) adapts its proposal during the chain's first $a sweeps")
         first <= h && push!(why, "$(hold_label(p)) holds the shared slopes and (m, tau2) at a one-cluster fit during the chain's first $h sweeps")
-        @warn "effects: $(join(why, ", and ")), which are not draws from the posterior, but burn = $burn keeps saved draws from sweep $first on (thin = $t$(s0 > 0 ? ", this output starting after sweep $s0" : "")). Use burn >= $need$(need >= length(out.out_dp) ? ", which needs a longer chain: continue it with dpm!" : "")."
+        @warn "$caller: $(join(why, ", and ")), which are not draws from the posterior, but burn = $burn keeps saved draws from sweep $first on (thin = $t$(s0 > 0 ? ", this output starting after sweep $s0" : "")). Use burn >= $need$(need >= length(out.out_dp) ? ", which needs a longer chain: continue it with dpm!" : "")."
     end
     return nothing
 end
