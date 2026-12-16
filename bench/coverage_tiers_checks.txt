@@ -1,0 +1,54 @@
+# Coverage tiers harness: identity checks (docs/briefs/coverage_tiers_brief.md, "Harness changes")
+# bench/coverage.jl at commit 54951cb; run 2026-12-16; Manifest.toml copied from the main checkout.
+
+## Check 1: old calls are unchanged (tier 1 reps 1-2 of mixture, 2000, 0.95, hier; move none, hold 0, M = 6000)
+# for i in 1 2: OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/coverage.jl scenario=mixture n=2000 r2=0.95 iv=1 prior=hier \
+#     diagnostic=true reps=2 chains=4 M=6000 draws=2000 n_g0=5 out=bench/cov_check1_tier1.csv shard=$i/2
+# julia bench/coverage_tiers_check.jl bench/cov_check1_tier1 bench/coverage_tier1_n2000
+A = bench/cov_check1_tier1.shard1.csv, bench/cov_check1_tier1.shard2.csv
+B = bench/coverage_tier1_n2000.shard1.csv, bench/coverage_tier1_n2000.shard2.csv, bench/coverage_tier1_n2000.shard3.csv, bench/coverage_tier1_n2000.shard4.csv, bench/coverage_tier1_n2000.shard5.csv, bench/coverage_tier1_n2000.shard6.csv, bench/coverage_tier1_n2000.shard7.csv, bench/coverage_tier1_n2000.shard8.csv
+compared columns (31): scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,width,pop_truth,sample_truth,cover_pop,cover_sample,bias_pop,bias_sample,rhat,ess_bulk,sep_share,k_mean,r1,r0,first_stage_F,k5_mean,r1_post,r0_post,r1_data,r0_data
+only in A: move,hold,M,thin,chain_means,chain_sds,chain_sep
+only in B: none
+match  mixture|2000|0.95|1.0|hier|true rep 1 pate (secs A 148.2, B 276.2)
+match  mixture|2000|0.95|1.0|hier|true rep 1 patt (secs A 148.2, B 276.2)
+match  mixture|2000|0.95|1.0|hier|true rep 1 patu (secs A 148.2, B 276.2)
+match  mixture|2000|0.95|1.0|hier|true rep 2 pate (secs A 146.8, B 294.1)
+match  mixture|2000|0.95|1.0|hier|true rep 2 patt (secs A 146.8, B 294.1)
+match  mixture|2000|0.95|1.0|hier|true rep 2 patu (secs A 146.8, B 294.1)
+PASS: 6 rows identical in all compared columns
+
+## Check 2: defaults=true equals prior=hier move=all hold=auto (1 rep of mixture, 2000, 0.95; M = 12000, thin 6)
+# C2='scenario=mixture n=2000 r2=0.95 iv=1 prior=hier diagnostic=true reps=1 chains=4 M=12000 draws=2000 n_g0=5 move=all hold=auto'
+# OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/coverage.jl $C2 defaults=true out=bench/cov_check2_defaults.csv
+# OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/coverage.jl $C2 out=bench/cov_check2_explicit.csv
+# julia bench/coverage_tiers_check.jl bench/cov_check2_defaults bench/cov_check2_explicit
+A = bench/cov_check2_defaults.csv
+B = bench/cov_check2_explicit.csv
+compared columns (38): scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,width,pop_truth,sample_truth,cover_pop,cover_sample,bias_pop,bias_sample,rhat,ess_bulk,sep_share,k_mean,r1,r0,first_stage_F,k5_mean,r1_post,r0_post,r1_data,r0_data,move,hold,M,thin,chain_means,chain_sds,chain_sep
+only in A: none
+only in B: none
+match  mixture|2000|0.95|1.0|hier|true rep 1 pate (secs A 278.4, B 275.4)
+match  mixture|2000|0.95|1.0|hier|true rep 1 patt (secs A 278.4, B 275.4)
+match  mixture|2000|0.95|1.0|hier|true rep 1 patu (secs A 278.4, B 275.4)
+PASS: 3 rows identical in all compared columns
+
+## Logs (the 4 processes ran at the same time)
+### check1_1
+coverage: 1 cells x 2 reps; 1 to run on 1 threads -> bench/cov_check1_tier1.shard1.csv (M = 6000, thin = 3, move = none, hold = 0, defaults = false)
+done mixture|2000|0.95|1.0|hier|true rep 1 (148 s)
+coverage: finished
+### check1_2
+coverage: 1 cells x 2 reps; 1 to run on 1 threads -> bench/cov_check1_tier1.shard2.csv (M = 6000, thin = 3, move = none, hold = 0, defaults = false)
+done mixture|2000|0.95|1.0|hier|true rep 2 (147 s)
+┌ Warning: 9.8% of units sit, on average, in clusters that are under 5% or over 95% treated: their treated or control outcome is identified from little data (separated-units diagnostic, out.out_sep)
+└ @ CausalMixtures ~/Documents/jff/CausalMixtures.jl/.claude/worktrees/agent-a2eaae7a0990c4d2d/src/dpm_init.jl:339
+coverage: finished
+### check2_def
+coverage: 1 cells x 1 reps; 1 to run on 1 threads -> bench/cov_check2_defaults.csv (M = 12000, thin = 6, move = all, hold = auto, defaults = true)
+done mixture|2000|0.95|1.0|hier|true rep 1 (278 s)
+coverage: finished
+### check2_exp
+coverage: 1 cells x 1 reps; 1 to run on 1 threads -> bench/cov_check2_explicit.csv (M = 12000, thin = 6, move = all, hold = auto, defaults = false)
+done mixture|2000|0.95|1.0|hier|true rep 1 (275 s)
+coverage: finished
