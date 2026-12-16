@@ -103,12 +103,40 @@ const HEADER = "scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,w
 cells = [(sc, n, r2, iv, pr) for sc in scenarios for n in ns for r2 in r2s for iv in ivs for pr in priors]
 cellkey(c) = join(string.(c), "|") * "|$diagnostic"
 
-## finished (cell, rep) pairs from every file of this run (the base file and its shards). A file set
-## holds one move, one hold, one M and one thin: rows of a file whose header has no `move` column
-## (before Phase 6e) are move none, rows without `hold` are hold 0, files without `M` and `thin`
-## (tier-1 era) are not checked for them. A run with another value is an error, and so is an append
-## to an out file with another header.
+## repair this process's own out file after a hard kill (it is the only writer of it: one shard, one
+## file): a last line without "\n" is partial and is dropped, and so are lines whose field count is not
+## the header's and the lines of any (cell, rep) left without all three estimand rows (rerun below).
+## A header cut short (killed while writing it) is rewritten.
+pairkey(fl) = (join(fl[1:6], "|"), fl[7])
+if isfile(outfile) && filesize(outfile) > 0
+    ls = readlines(outfile)
+    partial = open(io -> (seekend(io); skip(io, -1); read(io, UInt8)), outfile) != UInt8('\n')
+    if ls[1] != HEADER && startswith(HEADER, ls[1]) && length(ls) == 1
+        open(io -> println(io, HEADER), outfile, "w")
+        println("repaired $outfile: header written in full")
+    elseif ls[1] == HEADER
+        body = partial ? ls[2:(end - 1)] : ls[2:end]
+        nh = length(split(HEADER, ","))
+        keep = [l for l in body if length(split(l, ",")) == nh]
+        cnt = Dict{Tuple{String,String},Int}()
+        foreach(l -> (k = pairkey(split(l, ",")); cnt[k] = get(cnt, k, 0) + 1), keep)
+        keep = [l for l in keep if cnt[pairkey(split(l, ","))] == 3]
+        if length(keep) < length(ls) - 1
+            open(io -> foreach(l -> println(io, l), [HEADER; keep]), outfile, "w")
+            println("repaired $outfile: dropped $(length(ls) - 1 - length(keep)) partial or incomplete lines",
+                    partial ? " (the last line had no newline)" : "")
+        end
+    end   # another header: the check below stops with an error
+end
+
+## finished (cell, rep) pairs from every file of this run (the base file and its shards): pairs with
+## all three estimand rows. A file set holds one move, one hold, one M and one thin: rows of a file
+## whose header has no `move` column (before Phase 6e) are move none, rows without `hold` are hold 0,
+## files without `M` and `thin` (tier-1 era) are not checked for them. A run with another value is an
+## error, and so is an append to an out file with another header. Lines whose field count is not their
+## file header's (partial lines) are skipped.
 done = Set{Tuple{String,Int}}()
+nrows = Dict{Tuple{String,Int},Int}()
 dir, bn = dirname(base), basename(base)
 for f in readdir(isempty(dir) ? "." : dir; join=true)
     (startswith(basename(f), bn) && endswith(f, ".csv")) || continue
@@ -120,14 +148,16 @@ for f in readdir(isempty(dir) ? "." : dir; join=true)
     mi, hi, Mi, ti = (findfirst(==(nm), h) for nm in ("move", "hold", "M", "thin"))
     for line in ls[2:end]
         fl = split(line, ",")
-        length(fl) < 8 && continue
+        length(fl) == length(h) || continue
         mv = mi === nothing ? "none" : fl[mi]
         mv == string(move) || error("$f holds move=$mv rows, this run is move=$move: use another out=")
         hd = hi === nothing ? "0" : fl[hi]
         hd == hold || error("$f holds hold=$hd rows, this run is hold=$hold: use another out=")
         Mi === nothing || fl[Mi] == string(M) || error("$f holds M=$(fl[Mi]) rows, this run is M=$M: use another out=")
         ti === nothing || fl[ti] == string(thin) || error("$f holds thin=$(fl[ti]) rows, this run is thin=$thin: use another out=")
-        push!(done, (join(fl[1:6], "|"), parse(Int, fl[7])))
+        k = (join(fl[1:6], "|"), parse(Int, fl[7]))
+        nrows[k] = get(nrows, k, 0) + 1
+        nrows[k] >= 3 && push!(done, k)
     end
 end
 isfile(outfile) || open(io -> println(io, HEADER), outfile, "w")
