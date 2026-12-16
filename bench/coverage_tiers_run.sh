@@ -19,19 +19,25 @@
 # get about the same number of tasks. Process i writes <out>.shard<i>.csv and
 # bench/logs/cov_tiers_shard<i>.log.
 #
-# Refuses to start on a dirty tree (so the CSVs come from a committed harness). Resumable: rerun the
-# same command with the same K and reps (finished (cell, rep) pairs are skipped; the tree must be
-# committed first, results included). Each launch writes a marker into every shard log; at the end
-# the FAILED lines, the crashed harness calls (non-zero exit) and the warnings (all, and the effects
-# burn-in ones) after the marker are counted, and a summary is written per out file:
-# <out base>_summary.md.
+# Refuses to start with modified tracked files (so the CSVs come from a committed harness; untracked
+# files, such as the CSVs of an earlier launch, are allowed), and while another launch holds the
+# lock bench/logs/cov_tiers.lock (removed on exit; after a hard kill of the launcher, remove it by
+# hand once no coverage.jl is running). Resumable: rerun the same command with the same K and reps
+# (finished (cell, rep) pairs are skipped; a shard file's partial lines are repaired by
+# bench/coverage.jl). Each launch writes a marker into every shard log; at the end the FAILED lines,
+# the crashed harness calls (non-zero exit) and the warnings (all, and the effects burn-in ones)
+# after the marker are counted, and a summary is written per out file: <out base>_summary.md.
 cd "$(dirname "$0")/.." || exit 1
-if [ -n "$(git status --porcelain)" ]; then
-    echo "the working tree is not clean (git status --porcelain); commit first" >&2
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "tracked files are modified (git status --porcelain --untracked-files=no); commit first" >&2
     exit 1
 fi
 [ "$#" -ge 1 ] || { echo "usage: sh bench/coverage_tiers_run.sh t2 t3 t4 t1b (any subset)" >&2; exit 1; }
 mkdir -p bench/logs
+LOCK=bench/logs/cov_tiers.lock
+mkdir "$LOCK" 2>/dev/null || { echo "another launch holds $LOCK; stopping" >&2; exit 1; }
+trap 'rmdir "$LOCK"' EXIT
+trap 'exit 1' INT TERM HUP
 K=${K:-8}
 R3=${R3:-50}
 R1B=${R1B:-100}
@@ -96,7 +102,7 @@ NE=$(count 'Warning: effects')
 echo "$(date '+%F %T') done; $NF failed tasks, $NC crashed harness calls, $NE effects burn-in warnings, $NW warnings in all (e.g. the separated-units warning) in this launch (bench/logs/cov_tiers_shard*.log)"
 for O in $(cut -d'|' -f2 bench/logs/cov_tiers_jobs.txt | sort -u); do
     S="${O%.csv}_summary.md"
-    julia --project=. bench/coverage_summary.jl $O > $S 2> bench/logs/cov_tiers_summary.err &&
+    julia --project=. bench/coverage_summary.jl $O > $S 2>> bench/logs/cov_tiers_summary.err &&
         echo "$(date '+%F %T') summary $S" || echo "$(date '+%F %T') summary of $O FAILED (bench/logs/cov_tiers_summary.err)"
 done
 touch bench/logs/cov_tiers.done
