@@ -19,10 +19,28 @@
 #   move=none (collapsed_move: none, outcome or all; pinned to none by default, so the recorded
 #   tiers reproduce after the Phase 6e marginal default :all. With a move, the burn-in is raised to
 #   at least cld(collapsed_adapt, thin) saved draws, collapsed_adapt = 1000, the adaptive sweeps.
-#   The move is the last CSV column; one file set holds one move, and files without the column
-#   are move none: a run with another move, or appending to such a file, stops with an error.)
+#   One file set holds one move, and files without the column are move none: a run with another
+#   move stops with an error.)
+#   hold=0 (burnin_hold: 0 or auto; pinned to 0 by default, so the recorded tiers reproduce after
+#   the Phase 7 stage 6 default :auto. Like move: one file set holds one hold, files without the
+#   column are hold 0, a mismatch stops with an error. The burn-in rule is unchanged; it is asserted
+#   to cover the hold's sweeps, hold_sweeps(p) = 500 under auto.)
+#   defaults=false (true: the fit a user gets from the README, InputParams(M = M, thin = thin,
+#   verbose = false) in keyword form, everything else default; needs prior=hier move=all hold=auto
+#   on the command line, else an error, so the CSV columns describe what ran)
+#   offset=0 (shift of the shard round robin: task k goes to shard ((k - 1 + offset) mod K) + 1.
+#   A run script that calls this harness several times on the same K processes passes the number
+#   of tasks of the earlier calls, so the tasks of all calls are dealt out as one list. It does not
+#   change seeds or results.)
+# Cells are keyed by cellkey (scenario|n|r2|iv|prior|diagnostic) and the seed formula
+# below; neither depends on move, hold, M, thin, defaults or offset (tier 1b reuses tier 1's seeds).
 # Each replication's data and chains are seeded from hash((cell, rep, seed)), so results do not
 # depend on the thread schedule.
+# Columns after r0_data (Phase 6e on): move, hold, M, thin, then per chain (";"-joined, chain 1
+# first): chain_means and chain_sds (that row's estimand's posterior mean and sd in each chain) and
+# chain_sep (each chain's post-burn-in mean separated share). An existing out file must have this
+# exact header (older files are never appended to: write to a new out=); files of the set without
+# the M and thin columns are not checked for them.
 using CausalMixtures, Random, Statistics, Printf
 const CM = CausalMixtures
 
@@ -40,53 +58,93 @@ M = parse(Int, get(ARGD, "M", "3000"))
 outfile = get(ARGD, "out", "bench/coverage.csv")
 seed0 = parse(Int, get(ARGD, "seed", "20261126"))
 shard, nshard = parse.(Int, split(get(ARGD, "shard", "1/1"), "/"))
+offset = parse(Int, get(ARGD, "offset", "0"))
 n_g0 = parse(Int, get(ARGD, "n_g0", "20"))
 ndraws = parse(Int, get(ARGD, "draws", "2000"))
+thin = max(1, M ÷ ndraws)
 move = Symbol(get(ARGD, "move", "none"))
 move in (:none, :outcome, :all) || error("move must be none, outcome or all, got $move")
+hold = get(ARGD, "hold", "0")
+hold in ("0", "auto") || error("hold must be 0 or auto, got $hold")
+defaults = parse(Bool, get(ARGD, "defaults", "false"))
+defaults && !(priors == ["hier"] && move == :all && hold == "auto") &&
+    error("defaults=true needs prior=hier move=all hold=auto on the command line (got prior=$(join(priors, ",")) move=$move hold=$hold)")
 const CADAPT = 1000   # collapsed_adapt (the InputParams default)
-move == :none || M ÷ max(1, M ÷ ndraws) > cld(CADAPT, max(1, M ÷ ndraws)) ||
-    error("move=$move: M = $M leaves no saved draws after the $CADAPT adaptive sweeps")
+
+## the run's InputParams for prior pr. defaults=true: the README's call, checked against the
+## command line (so the prior, move and hold columns describe the fit)
+function mkparams(pr)
+    if defaults
+        p = CM.InputParams(M=M, thin=thin, verbose=false)
+        (p.model == "marginal" && p.scale_data == (true, true) && p.sigma_scale == :hier && p.collapsed_move == :all &&
+         p.collapsed_adapt == CADAPT && p.burnin_hold === :auto) ||
+            error("defaults=true: InputParams defaults are not prior=hier move=all hold=auto collapsed_adapt=$CADAPT: $p")
+        return p
+    end
+    return CM.InputParams(M=M, thin=thin, scale_data=(true, true), verbose=false, model="marginal",
+                          sigma_scale = pr == "hier" ? :hier : :fixed,
+                          collapsed_move=move, collapsed_adapt=CADAPT, burnin_hold = hold == "auto" ? :auto : 0)
+end
+## the burn-in in saved draws (unchanged rule): 25% of the saved draws, raised with a move to cover
+## its adaptive sweeps; it must also cover the hold's sweeps (first kept draw after sweep H)
+burnin(nsaved, t) = move == :none ? nsaved ÷ 4 : max(nsaved ÷ 4, cld(CADAPT, t))
+let p = mkparams(priors[1]), nsaved = M ÷ thin, b = burnin(nsaved, thin)
+    b < nsaved || error("M = $M leaves no saved draws after a burn-in of $b saved draws")
+    b * thin >= CM.hold_sweeps(p) ||
+        error("the burn-in, $b saved draws x thin $thin, does not cover the hold's $(CM.hold_sweeps(p)) sweeps")
+end
 base = replace(outfile, r"\.csv$" => "")
 nshard > 1 && (outfile = "$(base).shard$(shard).csv")
 
 const HEADER = "scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,width,pop_truth,sample_truth," *
                "cover_pop,cover_sample,bias_pop,bias_sample,rhat,ess_bulk,sep_share,k_mean,r1,r0,first_stage_F,secs," *
-               "k5_mean,r1_post,r0_post,r1_data,r0_data,move"
+               "k5_mean,r1_post,r0_post,r1_data,r0_data,move,hold,M,thin,chain_means,chain_sds,chain_sep"
 
 cells = [(sc, n, r2, iv, pr) for sc in scenarios for n in ns for r2 in r2s for iv in ivs for pr in priors]
 cellkey(c) = join(string.(c), "|") * "|$diagnostic"
 
 ## finished (cell, rep) pairs from every file of this run (the base file and its shards). A file set
-## holds one move only (rows of a file whose header has no `move` column, from before Phase 6e, are
-## move none): a run with another move, or an append to a file without the column, is an error.
+## holds one move, one hold, one M and one thin: rows of a file whose header has no `move` column
+## (before Phase 6e) are move none, rows without `hold` are hold 0, files without `M` and `thin`
+## (tier-1 era) are not checked for them. A run with another value is an error, and so is an append
+## to an out file with another header.
 done = Set{Tuple{String,Int}}()
 dir, bn = dirname(base), basename(base)
 for f in readdir(isempty(dir) ? "." : dir; join=true)
     (startswith(basename(f), bn) && endswith(f, ".csv")) || continue
     ls = readlines(f)
     isempty(ls) && continue
-    mi = findfirst(==("move"), split(ls[1], ","))
-    f == outfile && mi === nothing &&
-        error("$f has no move column (written before Phase 6e): write this run to a new out=")
+    h = split(ls[1], ",")
+    f == outfile && ls[1] != HEADER &&
+        error("$f has another header (written by an older bench/coverage.jl): write this run to a new out=")
+    mi, hi, Mi, ti = (findfirst(==(nm), h) for nm in ("move", "hold", "M", "thin"))
     for line in ls[2:end]
         fl = split(line, ",")
         length(fl) < 8 && continue
         mv = mi === nothing ? "none" : fl[mi]
         mv == string(move) || error("$f holds move=$mv rows, this run is move=$move: use another out=")
+        hd = hi === nothing ? "0" : fl[hi]
+        hd == hold || error("$f holds hold=$hd rows, this run is hold=$hold: use another out=")
+        Mi === nothing || fl[Mi] == string(M) || error("$f holds M=$(fl[Mi]) rows, this run is M=$M: use another out=")
+        ti === nothing || fl[ti] == string(thin) || error("$f holds thin=$(fl[ti]) rows, this run is thin=$thin: use another out=")
         push!(done, (join(fl[1:6], "|"), parse(Int, fl[7])))
     end
 end
 isfile(outfile) || open(io -> println(io, HEADER), outfile, "w")
 alltasks = [(c, r) for c in cells for r in 1:reps]
-tasks = [t for (k, t) in enumerate(alltasks) if (k - 1) % nshard == shard - 1 && !((cellkey(t[1]), t[2]) in done)]
-println("coverage: $(length(cells)) cells x $reps reps; $(length(tasks)) to run on $(Threads.nthreads()) threads -> $outfile")
+tasks = [t for (k, t) in enumerate(alltasks) if (k - 1 + offset) % nshard == shard - 1 && !((cellkey(t[1]), t[2]) in done)]
+println("coverage: $(length(cells)) cells x $reps reps; $(length(tasks)) to run on $(Threads.nthreads()) threads -> $outfile ",
+        "(M = $M, thin = $thin, move = $move, hold = $hold, defaults = $defaults)")
 flush(stdout)
 
 ## fill the simulator's caches (population truth per DGP) before threading
 for (sc, n, r2, iv, pr) in cells
     simulate_selection(10 * 7 * 20; scenario=sc, r2=r2, iv=iv, diagnostic=diagnostic, rng=Xoshiro(1))
 end
+
+f6(x) = @sprintf("%.6f", x)
+f4(x) = @sprintf("%.4f", x)
+jn(v, f) = join([f(x) for x in v], ";")
 
 const LOCK = ReentrantLock()
 function run_rep(c, rep)
@@ -99,17 +157,17 @@ function run_rep(c, rep)
         priors_ = pr == "auto" ? setup_default_priors(raw; r=:auto) : setup_default_priors(raw)
         R = priors_.prior_theta.prior_Sigma.R
         effs, seps, ks, k5s, rp = CM.Effects[], Float64[], Float64[], Float64[], Vector{Float64}[]
+        chsep = Float64[]
         rdata = auto_sigma_scale(raw).r
         for ch in 1:chains
-            p = CM.InputParams(M=M, thin=max(1, M ÷ ndraws), scale_data=(true, true), verbose=false, model="marginal",
-                               sigma_scale = pr == "hier" ? :hier : :fixed,
-                               collapsed_move=move, collapsed_adapt=CADAPT, burnin_hold=0)   # pinned: no hold (Phase 7 stage 6 :auto)
+            p = mkparams(pr)
             crng = Xoshiro(seed + 1000ch)
             _, input, out = CM.dpm!(CM.dpm_init(raw, priors_, p; rng=crng)...; rng=crng)
-            b = length(out.out_dp) ÷ 4
-            move == :none || (b = max(b, cld(CADAPT, out.thin)))   # drop the adaptive sweeps
+            b = burnin(length(out.out_dp), out.thin)   # drops the adaptive sweeps with a move
+            b * out.thin >= CM.hold_sweeps(p) || error("burn-in $b x thin $(out.thin) < hold $(CM.hold_sweeps(p))")
             push!(effs, CM.effects(out, input; rng=crng, burn=b, n_g0=n_g0))
-            append!(seps, out.out_sep[(b + 1):end])
+            sp = out.out_sep[(b + 1):end]
+            append!(seps, sp); push!(chsep, mean(sp))
             append!(ks, [count(>(0), dp.njs) for dp in out.out_dp[(b + 1):end]])
             append!(k5s, [count(>=(0.05n), dp.njs) for dp in out.out_dp[(b + 1):end]])
             pr == "hier" && append!(rp, out.out_r[(b + 1):end])
@@ -123,16 +181,18 @@ function run_rep(c, rep)
         v = getfield(e, est)
         lo, hi = v.q[1], v.q[3]
         push!(rows, join(Any[sc, n, r2, iv, pr, diagnostic, rep, seed, est,
-                             @sprintf("%.6f", v.mean), @sprintf("%.6f", lo), @sprintf("%.6f", hi), @sprintf("%.6f", hi - lo),
-                             @sprintf("%.6f", ptruth), @sprintf("%.6f", struth), Int(lo < ptruth < hi), Int(lo < struth < hi),
-                             @sprintf("%.6f", v.mean - ptruth), @sprintf("%.6f", v.mean - struth),
-                             @sprintf("%.4f", v.rhat), @sprintf("%.1f", v.ess_bulk), @sprintf("%.4f", mean(seps)),
-                             @sprintf("%.3f", mean(ks)), @sprintf("%.4f", R[2, 2]), @sprintf("%.4f", R[3, 3]),
+                             f6(v.mean), f6(lo), f6(hi), f6(hi - lo),
+                             f6(ptruth), f6(struth), Int(lo < ptruth < hi), Int(lo < struth < hi),
+                             f6(v.mean - ptruth), f6(v.mean - struth),
+                             f4(v.rhat), @sprintf("%.1f", v.ess_bulk), f4(mean(seps)),
+                             @sprintf("%.3f", mean(ks)), f4(R[2, 2]), f4(R[3, 3]),
                              @sprintf("%.1f", s.info.first_stage_F), @sprintf("%.1f", t),
                              @sprintf("%.3f", mean(k5s)),
-                             isempty(rp) ? "NaN" : @sprintf("%.4f", mean(x[1] for x in rp)),
-                             isempty(rp) ? "NaN" : @sprintf("%.4f", mean(x[2] for x in rp)),
-                             @sprintf("%.4f", rdata[1]), @sprintf("%.4f", rdata[2]), move], ","))
+                             isempty(rp) ? "NaN" : f4(mean(x[1] for x in rp)),
+                             isempty(rp) ? "NaN" : f4(mean(x[2] for x in rp)),
+                             f4(rdata[1]), f4(rdata[2]), move, hold, M, thin,
+                             jn([mean(getfield(x, est)) for x in effs], f6), jn([std(getfield(x, est)) for x in effs], f6),
+                             jn(chsep, f4)], ","))
     end
     lock(LOCK) do
         open(outfile, "a") do io
