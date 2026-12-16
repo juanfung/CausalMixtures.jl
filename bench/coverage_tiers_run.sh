@@ -22,7 +22,7 @@
 # Refuses to start on a dirty tree (so the CSVs come from a committed harness). Resumable: rerun the
 # same command with the same K and reps (finished (cell, rep) pairs are skipped; the tree must be
 # committed first, results included). Each launch writes a marker into every shard log; at the end
-# the FAILED lines, the Warning lines and the crashed harness calls (non-zero exit) after the marker
+# the FAILED lines, the warnings (all, and the effects burn-in warnings) and the crashed harness calls (non-zero exit) after the marker
 # are counted, and a summary is written per out file: <out base>_summary.md.
 cd "$(dirname "$0")/.." || exit 1
 if [ -n "$(git status --porcelain)" ]; then
@@ -91,7 +91,8 @@ count() {
 NF=$(count '^FAILED')
 NC=$(count '^CRASHED')
 NW=$(count 'Warning')
-echo "$(date '+%F %T') done; $NF failed tasks, $NC crashed harness calls, $NW warning lines in this launch (bench/logs/cov_tiers_shard*.log)"
+NE=$(count 'Warning: effects')
+echo "$(date '+%F %T') done; $NF failed tasks, $NC crashed harness calls, $NE effects burn-in warnings, $NW warnings in all (e.g. the separated-units warning) in this launch (bench/logs/cov_tiers_shard*.log)"
 for O in $(cut -d'|' -f2 bench/logs/cov_tiers_jobs.txt | sort -u); do
     S="${O%.csv}_summary.md"
     julia --project=. bench/coverage_summary.jl $O > $S 2> bench/logs/cov_tiers_summary.err &&
