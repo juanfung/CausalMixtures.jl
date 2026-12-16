@@ -22,8 +22,9 @@
 # Refuses to start on a dirty tree (so the CSVs come from a committed harness). Resumable: rerun the
 # same command with the same K and reps (finished (cell, rep) pairs are skipped; the tree must be
 # committed first, results included). Each launch writes a marker into every shard log; at the end
-# the FAILED lines, the warnings (all, and the effects burn-in warnings) and the crashed harness calls (non-zero exit) after the marker
-# are counted, and a summary is written per out file: <out base>_summary.md.
+# the FAILED lines, the crashed harness calls (non-zero exit) and the warnings (all, and the effects
+# burn-in ones) after the marker are counted, and a summary is written per out file:
+# <out base>_summary.md.
 cd "$(dirname "$0")/.." || exit 1
 if [ -n "$(git status --porcelain)" ]; then
     echo "the working tree is not clean (git status --porcelain); commit first" >&2
