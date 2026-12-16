@@ -79,12 +79,14 @@ for r in rows
     d[r["estimand"]] = r
 end
 incomplete = [k for (k, d) in byrep if length(d) != 3]
-cells = sort(unique(first.(collect(keys(byrep)))); by=c -> (c[1:2]..., parse(Float64, c[3]), parse(Float64, c[4]), c[5:end]...))
 repsof(c) = sort([k[2] for k in keys(byrep) if k[1] == c && length(byrep[k]) == 3]; by=x -> parse(Int, x))
 
 tier(c) = c[6] == "false" ? "3" : (c[1] == "weak_iv" || parse(Float64, c[4]) < 1) ? "4" :
           c[1] in ("skewed", "roy") ? "2" :
           (c[1:6] == ("mixture", "2000", "0.95", "1.0", "hier", "true") && c[9] != "NA") ? "1b" : "-"
+## cells in tier order (2, 3, 4, 1b, others), then by the cell columns
+const TIERORDER = Dict("2" => 1, "3" => 2, "4" => 3, "1b" => 4, "-" => 5)
+cells = sort(unique(first.(collect(keys(byrep)))); by=c -> (TIERORDER[tier(c)], c[1:2]..., parse(Float64, c[3]), parse(Float64, c[4]), c[5:end]...))
 
 ## mixing per rep
 stuck(d) = num(d["pate"], "rhat") > 1.1 || num(d["patu"], "rhat") > 1.1
