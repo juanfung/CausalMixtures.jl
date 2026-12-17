@@ -161,8 +161,8 @@ No default changes. The brief rules that out for this phase.
   for the population PATT. In simulations at r2 = 0.95, the 95% intervals covered the population
   PATT in 78–83% of runs on skewed or selection-on-gains data, and 91% on Gaussian data.
 - **README, Formulas and instruments.** With a weak instrument (median first-stage F 6–24 in the
-  simulations), the 95% intervals still covered 97–100%, counting fits whose R-hat was above 1.05,
-  which were a third to two thirds of them. The intervals were about three times as wide as with a
+  simulations), the 95% intervals still covered 97–100%, counting fits whose max R-hat was 1.05 or
+  more, which were between a sixth and two thirds of them. The intervals were about three times as wide as with a
   strong instrument, and the chains mixed more slowly. Check R-hat.
 - **Math doc §5.3.** Add tiers 2–4 and 1b, with the numbers above.
 - **Math doc §5.5.**

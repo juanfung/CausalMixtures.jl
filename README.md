@@ -103,6 +103,13 @@ effects on the treated and the untreated, averaged over those units' covariates.
 `satu` average y1 − y0 over the treated and the untreated units in the sample, with the
 counterfactual imputed. `effects_summary` pools the chains; its quantiles are credible intervals.
 
+Read the `patt` and `patu` intervals as conditional on your sample's covariates. They leave out
+how those covariates vary between samples. When the covariates explain most of the outcome, the
+PATT interval can be too narrow for the population PATT. In simulations where they explained 95%
+of the outcome variance, the 95% interval covered the population PATT in 78–83% of runs on skewed
+or selection-on-gains data (`bench/coverage_tiers.md`), and in 91% on Gaussian data in an earlier
+study with shorter runs (`bench/phase6b.md`).
+
 ### Diagnostics
 
 ```julia
@@ -176,7 +183,10 @@ The selection formula should contain at least one variable that is left out of t
 formula: an instrument that moves treatment but not the outcomes. Without one, the selection
 covariances, and with them PATT and PATU, are identified only through the shape of the error
 distribution, and a mixture makes that weak. Expect slow mixing and wide intervals, and the same
-to a lesser degree with a weak instrument.
+to a lesser degree with a weak instrument. In simulations with a median first-stage F of 6–24,
+the 95% intervals still covered 97–100% of the time, but were about three times as wide as with a
+strong instrument in an earlier study, and between a sixth and two thirds of the fits had a max
+R-hat of 1.05 or more. Check R-hat and run longer if it is above 1.05.
 
 Keep the intercept in both formulas. The defaults need it: the collapsed move, the shared slopes
 and the hierarchical intercepts. To fit formulas without one, pass `collapsed_move = :none`,

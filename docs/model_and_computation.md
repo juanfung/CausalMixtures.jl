@@ -392,6 +392,8 @@ For $k=1$, `obsdata_sampler` samples the observed-data posterior directly, with 
 
 Tier 1 (`bench/phase6b.md`) ran `simulate_selection` scenarios `:gaussian` and `:mixture` at $n\in\{500,2000\}$ and $R^2\in\{0.5,0.95\}$, 100 replications per cell, and led to the learned scale. Phase 6d (`bench/phase6d.md`) crossed `sd_intercept_d` $\in\{0.5,1\}$ with the move off and `:all` over six cells (40–150 replications) and led to the move as default.
 
+Tiers 2–4 (`bench/coverage_tiers.md`) ran the defaults as the README gives them ($M=12000$, thin 6, 4 chains) at $n=2000$, 50–100 replications per cell. Under misspecification (`:skewed`, `:roy`, $R^2\in\{0.5,0.95\}$), PATE and PATU covered 0.93–1.00 with $|\text{bias}|\le 0.006$. PATT covered 0.95–0.97 at $R^2=0.5$ and 0.78–0.83 at $R^2=0.95$ (§5.5). In realistic mode (`r2 = 0.7`) coverage was 0.88–0.98. With a weak instrument (median first-stage F 6–24), coverage was 0.97–1.00, with intervals about three times as wide as tier 1's runs at iv $=1$ ($M=6000$) and 21–51 of 60 replications with max R-hat below 1.05. On tier 1's mixture cell at $n=2000$, $R^2=0.95$, the same 100 datasets gave 7 replications with PATE or PATU R-hat > 1.1 against 72 in tier 1 ($M=6000$, no move or hold), with unchanged coverage (PATE / PATT / PATU 1.00 / 0.94 / 0.99).
+
 ### 5.4 Mixing
 
 The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, `bench/phase7_diag.md`, `bench/phase7_confirm.md`, `bench/phase7_stage6.md`) report ESS per 1000 draws and the share of replications with R-hat > 1.1. Phase 7 found that the remaining stuck chains at $n=2000$ mix slowly through the partition. With the hold and twice the sweeps, 4 of the 28 reps still stuck under the hold alone stay stuck; those 28 were selected because they were stuck, so part of the drop is regression to the mean.
@@ -400,10 +402,10 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 
 - On mixture data at $n=500$, PATT is biased by about $-0.2$ and covers 0.83–0.85 with the defaults (0.85 at $R^2=0.5$, bias $-0.21$; `bench/phase7_confirm_summary.md`). The cause is the selection-intercept prior pulling cluster propensities together (6c). The hold does not change it.
 - On mixture data at $n=2000$ and $R^2=0.5$, PATT covers only 0.78–0.82 although its bias is small, $-0.05$ to $-0.06$ (40 replications; `bench/phase6d.md`, `bench/phase7_confirm_summary.md`).
-- With the defaults at $M=6000$, 28% of the mixture $n=2000$ replications still have R-hat > 1.1. Use $M=12000$ (thin 6) and at least 4 chains, and check R-hat.
-- Mixing and identification both weaken as the instrument weakens. The move helps mixing on weak-instrument data (6e), but coverage there has not been measured.
+- PATT averages $TT(x,w)$ over the sample's treated units, and its interval holds their covariates fixed. At $R^2=0.95$ the interval is narrow enough that the sample-to-population variation of those covariates matters: PATT covered the population truth 0.78 (`:roy`) and 0.83 (`:skewed`) with bias below 0.002, and the sample truth (the mean of $y_1-y_0$ over the sample's treated units) 0.97 and 0.95 (`bench/coverage_tiers.md`). Gaussian data show it more weakly (0.91 at $M=6000$; `bench/phase6b.md`). PATE and PATU average over more units and are close to nominal.
+- With the defaults at $M=6000$, 28% of the mixture $n=2000$ replications still have R-hat > 1.1. Use $M=12000$ (thin 6) and at least 4 chains, and check R-hat. At $M=12000$, 7 of 100 replications of the mixture $R^2=0.95$ cell had R-hat > 1.1.
+- Mixing and identification both weaken as the instrument weakens. With a median first-stage F of 6–24, coverage held at 0.97–1.00, but the intervals were about three times as wide as tier 1's runs at iv $=1$ ($M=6000$), and only 21–51 of 60 replications had max R-hat below 1.05.
 - `label_step = :augmented` with the move on has no Geweke validation, because the harness cannot switch it (`bench/phase6e.md`).
-- Coverage tiers 2–4 (misspecified scenarios `:skewed` and `:roy`, realistic spot checks, weak instruments) have not been run.
 
 ---
 
