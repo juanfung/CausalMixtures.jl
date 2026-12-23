@@ -103,12 +103,12 @@ effects on the treated and the untreated, averaged over those units' covariates.
 `satu` average y1 − y0 over the treated and the untreated units in the sample, with the
 counterfactual imputed. `effects_summary` pools the chains; its quantiles are credible intervals.
 
-Read the `patt` and `patu` intervals as conditional on your sample's covariates. They leave out
-how those covariates vary between samples. When the covariates explain most of the outcome, the
-PATT interval can be too narrow for the population PATT. In simulations where they explained 95%
-of the outcome variance, the 95% interval covered the population PATT in 78–83% of runs on skewed
-or selection-on-gains data (`bench/coverage_tiers.md`), and in 91% on Gaussian data in an earlier
-study with shorter runs (`bench/phase6b.md`).
+Read the `pate`, `patt` and `patu` intervals as conditional on your sample's covariates. They leave
+out how those covariates vary between samples. When the covariates explain most of the outcome and the
+effect varies strongly with them, the PATT interval can be too narrow for the population PATT. In
+simulations where they explained 95% of the outcome variance, the 95% interval covered the
+population PATT in 77–91% of runs on Gaussian, skewed and selection-on-gains data
+(`bench/coverage_tiers.md`, `bench/phase6b.md`, `bench/pop_target.md`).
 
 If your question is about the population the units were drawn from, pass `target = :population`:
 
@@ -121,7 +121,11 @@ Each draw then weights the units at random (the Bayesian bootstrap, Rubin 1981),
 sampling variation of the covariates to the `pate`, `patt` and `patu` intervals. `satt` and `satu`
 do not change. Keep the default when the question is about the units you have. The option assumes
 that the units were drawn independently from the population; it does not handle survey weights or
-clustered samples. Its coverage has not been checked with the package's samplers yet.
+clustered samples.
+
+In 180 simulated datasets of that kind, the `:population` interval covered the population PATT in
+92% of runs, against 84% for the default (`bench/pop_target.md`). The PATT intervals were about 26%
+wider. Mixture data and small samples have not been tested.
 
 Check R-hat and ESS on the default target. The random weights differ from draw to draw, so under
 `:population` R-hat is lower and the ESS higher although the chains mix no better.
