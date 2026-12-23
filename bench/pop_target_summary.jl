@@ -65,7 +65,7 @@ converged(k) = maximum(num(byrep[k][e], "rhat") for e in ESTS) < 1.05
 se(S) = sqrt(0.95 * 0.05 / S)
 thr(S) = 0.95 - 2se(S)
 flag(cp, S) = cp < thr(S) ? "*" : cp >= 0.99 ? "c" : ""
-cov(ks, e, t) = isempty(ks) ? NaN : mean(covered(byrep[k][e], t) for k in ks)
+coverage(ks, e, t) = isempty(ks) ? NaN : mean(covered(byrep[k][e], t) for k in ks)
 function errstats(ks, e, t)   # mean error, median half-width, and their ratio to the sd of the error
     length(ks) < 2 && return (bias=NaN, half=NaN, ratio=NaN)
     err = [postmean(byrep[k][e], t) - num(byrep[k][e], "pop_truth") for k in ks]
@@ -85,12 +85,12 @@ cells == CELLORDER || println("\n**The run does not have the brief's three cells
 
 println("\n## Primary measure: PATT coverage, pooled over the cells\n")
 S = length(allreps)
-cp = cov(allreps, "patt", "population")
+cp = coverage(allreps, "patt", "population")
 conv = filter(converged, allreps)
 @printf("Under `:population`: %.3f (%d of %d, se %.3f; threshold %.3f). ", cp, count(k -> covered(byrep[k]["patt"], "population"), allreps), S, se(S), thr(S))
 println(cp < thr(S) ? "**The option under-covers.**" : "No evidence of under-coverage. This does not prove 95%.", "\n")
 @printf("Over the %d converged replications: %s. Under `:conditional`: %.3f, and %s over the converged ones.\n",
-        length(conv), fmt(cov(conv, "patt", "population")), cov(allreps, "patt", "conditional"), fmt(cov(conv, "patt", "conditional")))
+        length(conv), fmt(coverage(conv, "patt", "population")), coverage(allreps, "patt", "conditional"), fmt(coverage(conv, "patt", "conditional")))
 
 println("\n## Coverage per cell and estimand\n")
 println("| cell | estimand | target | reps | coverage | threshold | flag | converged: n, coverage | mean error | median half-width | ratio, all | ratio, converged |")
@@ -99,9 +99,9 @@ for c in cells, e in ESTS, t in TARGETS
     ks = repsof(c)
     kc = filter(converged, ks)
     a, b = errstats(ks, e, t), errstats(kc, e, t)
-    cpc = cov(ks, e, t)
+    cpc = coverage(ks, e, t)
     @printf("| %s | %s | %s | %d | %.3f | %.3f | %s | %d, %s | %s | %s | %s | %s |\n", c, uppercase(e), t, length(ks), cpc,
-            thr(length(ks)), flag(cpc, length(ks)), length(kc), fmt(cov(kc, e, t)),
+            thr(length(ks)), flag(cpc, length(ks)), length(kc), fmt(coverage(kc, e, t)),
             isnan(a.bias) ? "NA" : @sprintf("%+.4f", a.bias), isnan(a.half) ? "NA" : @sprintf("%.4f", a.half), fmt(a.ratio), fmt(b.ratio))
 end
 
@@ -109,7 +109,7 @@ println("\n### Cells flagged `*` under `:population`\n")
 nflag = 0
 for c in cells, e in ESTS
     ks = repsof(c)
-    flag(cov(ks, e, "population"), length(ks)) == "*" || continue
+    flag(coverage(ks, e, "population"), length(ks)) == "*" || continue
     global nflag += 1
     a, b = errstats(ks, e, "population"), errstats(filter(converged, ks), e, "population")
     v = abs(a.bias) > a.half / 2 ? "biased" : a.ratio < 1.7 && b.ratio < 1.7 ? "too narrow" : "undetermined (chance included)"
