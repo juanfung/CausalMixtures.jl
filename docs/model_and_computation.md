@@ -1,6 +1,6 @@
 # CausalMixtures.jl: Model and Posterior Computation
 
-*Version 1.0, December 2026. This is the reference for the model, the priors, the samplers and the estimands of CausalMixtures.jl, written so that the sampler can be reimplemented from it. It describes `src/` at commit `a45e3c7`. If the two disagree, the code is authoritative. Appendix A lists every default, and Appendix B maps each formula to its function, file and line. The closed forms are checked against the code by `docs/checks/model_doc_checks.jl`. Items marked **[planned]** are not implemented.*
+*Version 1.0, December 2026. This is the reference for the model, the priors, the samplers and the estimands of CausalMixtures.jl, written so that the sampler can be reimplemented from it. It describes `src/` at commit `afeaacb`. If the two disagree, the code is authoritative. Appendix A lists every default, and Appendix B maps each formula to its function, file and line. The closed forms are checked against the code by `docs/checks/model_doc_checks.jl`. Items marked **[planned]** are not implemented.*
 
 ---
 
@@ -326,7 +326,7 @@ Each `marginal` sweep (`marginal_sweep!`) starts by setting the intercept block 
 
 ### 4.1 Per-draw treatment effects
 
-`effects(out, input; burn, n_g0 = 20, weights = :dirichlet)` computes, for each saved draw $t$ after `burn`, a mixture $\sum_j\pi_jN_3(H\beta_j,\Sigma_j)$ and three effects from it.
+`effects(out, input; burn, n_g0 = 20, weights = :dirichlet, target = :conditional)` computes, for each saved draw $t$ after `burn`, a mixture $\sum_j\pi_jN_3(H\beta_j,\Sigma_j)$ and three effects from it.
 
 **Weights.** For `marginal` and `dpm`, $(\pi_1,\dots,\pi_k,\pi_0)\sim\mathrm{Dir}(n_1,\dots,n_k,\alpha)$ (`weights = :mean` uses its mean), and $\pi_0$, the mass off the occupied clusters, is split equally over $n_{g0}$ fresh draws from $G_0$. With `n_g0 = 0` there is no $\pi_0$, and the weights are $\mathrm{Dir}(n_1,\dots,n_k)$. In `marginal`, a $G_0$ draw takes $\beta^c\sim N(\boldsymbol\mu_c,V_c)$ with the draw's $(\mathbf m,T)$, the draw's $b$, and $\Sigma\sim IW(\rho,\rho R^{(t)})$ with the draw's $\mathbf r$. In `dpm`, it takes $\beta\sim N(\boldsymbol\mu,V_0)$ and the priors' $R$. `blocked` uses the stick weights, `fmn` uses $n_j/n$, and `gaussian` uses $\pi_1=1$.
 
@@ -342,9 +342,19 @@ $$\mathrm{PATE}^{(t)}=s_y\sum_j\pi_j\,\bar{\mathbf x}'(\beta_{1j}-\beta_{0j}),\q
 
 with $\bar{\mathbf x}=\frac1n\sum_i\mathbf x_i$ and $n_1,n_0$ the numbers of treated and untreated units. "Population" means units drawn from the fitted mixture with covariates distributed as in the sample: PATE is $\frac1n\sum_iE[y_1-y_0\mid\mathbf x_i]$ under the mixture, and PATT and PATU average over the treated and untreated units' own $(\mathbf x_i,\mathbf w_i)$. The mass off the occupied clusters is $\pi_0G'$ with $G'\sim\mathrm{DP}(\alpha,G_0)$; the code replaces $G'$ by an equal-weight empirical measure of $n_{g0}$ draws from $G_0$. That approximates $G_0$, not a draw of $G'$, so the per-draw estimands slightly understate the variance that comes from $G'$. Under `:common`, $\Delta_j(\mathbf x)=(a_{1,j}-a_{0,j})+\tilde{\mathbf x}'(\tilde\beta_1-\tilde\beta_0)$. The effects are label-invariant.
 
-With saved latent draws (`latent_thin > 0`), `effects` also returns the sample effects SATT and SATU: $s_y$ times the mean of $y_{1i}-y_{0i}$ over the treated and over the untreated units, with the observed outcome against the imputed counterfactual.
+**Target.** The formulas above are the default, `target = :conditional`. Every unit has the same weight in every draw, so the intervals hold the sample's covariates fixed. With `target = :population`, each draw takes one vector of unit weights $\boldsymbol\zeta\sim\mathrm{Dir}(1,\dots,1)$ over the $n$ units, the Bayesian bootstrap (Rubin 1981), and
 
-`effects_summary` pools the draws over chains and reports the mean, sd, quantiles (credible intervals), bulk ESS and R-hat (§4.4).
+$$\mathrm{PATE}^{(t)}=s_y\sum_{i=1}^n\zeta_i\sum_j\pi_j\Delta_j(\mathbf x_i),\qquad \mathrm{PATT}^{(t)}=s_y\,\frac{\sum_{i:d_i=1}\zeta_i\,\mathrm{TT}(\mathbf x_i,\mathbf w_i)}{\sum_{i:d_i=1}\zeta_i},\qquad \mathrm{PATU}^{(t)}=s_y\,\frac{\sum_{i:d_i=0}\zeta_i\,\mathrm{TUT}(\mathbf x_i,\mathbf w_i)}{\sum_{i:d_i=0}\zeta_i}.$$
+
+Given the parameters, each has its `:conditional` value as its mean. Its variance is that of the unit effects in its group (all, treated or untreated units; divisor $m$, the group's size) divided by $m+1$. So the posterior means stay the same, and the intervals add the sampling variation of the covariates. The weights assume units drawn independently from the population. Survey weights and clustered samples are not handled.
+
+PATT and PATU keep the realized $d_i$. The model's own posterior for PATT would weight unit $i$ by $\zeta_i\Pr(d=1\mid\mathbf x_i,\mathbf w_i)$ over all $n$ units. Keeping $d_i$ is an approximation: $d$ enters both the posterior of the parameters and the weights, as if the two were independent. It leaves the posterior mean unchanged and does not use the fitted propensity a second time. As a consequence, $\mathrm{PATE}=\Pr(d=1)\,\mathrm{PATT}+\Pr(d=0)\,\mathrm{PATU}$ does not hold draw by draw.
+
+The weights are independent across draws, so under `:population` R-hat falls and the ESS rises although the chain mixes no better. Judge convergence with `:conditional`. The weights come from their own generator, seeded from `rng`, so the mixture draws are the same under both targets.
+
+With saved latent draws (`latent_thin > 0`), `effects` also returns the sample effects SATT and SATU: $s_y$ times the mean of $y_{1i}-y_{0i}$ over the treated and over the untreated units, with the observed outcome against the imputed counterfactual. They are the same under both targets.
+
+`effects_summary` pools the draws over chains and reports the mean, sd, quantiles (credible intervals), bulk ESS and R-hat (§4.4). All chains must have the same target.
 
 ### 4.2 Predictive distribution of individual gains
 
@@ -402,7 +412,7 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 
 - On mixture data at $n=500$, PATT is biased by about $-0.2$ and covers 0.83–0.85 with the defaults (0.85 at $R^2=0.5$, bias $-0.21$; `bench/phase7_confirm_summary.md`). The cause is the selection-intercept prior pulling cluster propensities together (6c). The hold does not change it.
 - On mixture data at $n=2000$ and $R^2=0.5$, PATT covers only 0.78–0.82 although its bias is small, $-0.05$ to $-0.06$ (40 replications; `bench/phase6d.md`, `bench/phase7_confirm_summary.md`).
-- PATT averages $TT(x,w)$ over the sample's treated units, and its interval holds their covariates fixed. At $R^2=0.95$ the interval is narrow enough that the sample-to-population variation of those covariates matters: PATT covered the population truth 0.78 (`:roy`) and 0.83 (`:skewed`) with bias below 0.002, and the sample truth (the mean of $y_1-y_0$ over the sample's treated units) 0.97 and 0.95 (`bench/coverage_tiers.md`). Gaussian data show it more weakly (0.91 at $M=6000$; `bench/phase6b.md`). PATE and PATU average over more units and are close to nominal.
+- PATT averages $TT(x,w)$ over the sample's treated units, and by default its interval holds their covariates fixed. At $R^2=0.95$ the interval is narrow enough that the sample-to-population variation of those covariates matters: PATT covered the population truth 0.78 (`:roy`) and 0.83 (`:skewed`) with bias below 0.002, and the sample truth (the mean of $y_1-y_0$ over the sample's treated units) 0.97 and 0.95 (`bench/coverage_tiers.md`). Gaussian data show it more weakly (0.91 at $M=6000$; `bench/phase6b.md`). PATE and PATU average over more units and are close to nominal. `target = :population` adds the missing variation (§4.1); its coverage has not been checked with the package's samplers yet.
 - With the defaults at $M=6000$, 28% of the mixture $n=2000$ replications still have R-hat > 1.1. Use $M=12000$ (thin 6) and at least 4 chains, and check R-hat. At $M=12000$, 7 of 100 replications of the mixture $R^2=0.95$ cell had R-hat > 1.1.
 - Mixing and identification both weaken as the instrument weakens. With a median first-stage F of 6–24, coverage held at 0.97–1.00, but the intervals were about three times as wide as tier 1's runs at iv $=1$ ($M=6000$), and only 21–51 of 60 replications had max R-hat below 1.05.
 - `label_step = :augmented` with the move on has no Geweke validation, because the harness cannot switch it (`bench/phase6e.md`).
@@ -465,6 +475,7 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 | move: initial $C^{-1}$, $\lambda$ | $I$; 1 | `CollapsedAdapt` | Phase 4g |
 | separated thresholds; warning level | 0.05 / 0.95; 0.05 | `separated_share`, `warn_separated` | Phase 4d |
 | `effects`: `n_g0`, `weights` | 20; `:dirichlet` | `effects` | Phase 5 (`bench/phase5.md`) |
+| `effects`: `target` | `:conditional` | `effects` | `docs/briefs/population_target_brief.md` |
 | partition candidates | 500 | `partition_summary` | Phase 5 |
 | `r = :auto` clamp | $[0.01,0.5]$ | `auto_sigma_scale` | Phase 6a |
 | slice sampler cap | 10,000 shrinkage steps | `slice_sigma23` | Phase 4c |
@@ -473,7 +484,7 @@ The mixing studies (`bench/phase4g.md`, `bench/phase6e.md`, `bench/phase6f.md`, 
 
 ## Appendix B. Code map
 
-Line numbers are for commit `a45e3c7`. "Unit test" names the test set that covers the formula; "Doc check" names the test set of `docs/checks/model_doc_checks.jl` that checks this document's statement of it. The result $\nu_\Omega=\rho$ of §2.3 is confirmed by that script's Monte Carlo test, which rejects $\rho+1$, and by the Geweke forward means: $E[\sigma_{22}]=2E[\Omega_{11}]=2\rho\cdot0.153/(\rho-3)=0.437$ (`bench/geweke_4d_long.md`).
+Line numbers are for commit `afeaacb`. "Unit test" names the test set that covers the formula; "Doc check" names the test set of `docs/checks/model_doc_checks.jl` that checks this document's statement of it. The result $\nu_\Omega=\rho$ of §2.3 is confirmed by that script's Monte Carlo test, which rejects $\rho+1$, and by the Geweke forward means: $E[\sigma_{22}]=2E[\Omega_{11}]=2\rho\cdot0.153/(\rho-3)=0.437$ (`bench/geweke_4d_long.md`).
 
 | Item | Function | File:line | Unit test | Doc check |
 |---|---|---|---|---|
@@ -481,7 +492,7 @@ Line numbers are for commit `a45e3c7`. "Unit test" names the test set that cover
 | §2.2 default priors | `setup_default_priors` | `src/simulation_utils.jl:180` | `test_priors.jl` "Default priors are C3" | §1-2 |
 | §2.2 hyperpriors of $(\mathbf m,T)$ | `DesignA` | `src/dpm_marginal.jl:86` | `test_hierarchical.jl` | §3.8 |
 | §2.2 $\mathbf r$ update | `update_sigma_scale!` | `src/sampler_functions.jl:387` | `test_sigma_scale.jl` "r_k \| Omega" | §2.2 |
-| §2.2 current $R$ | `sigma_R`, `draw_R` | `src/sampler_functions.jl:378`, `src/effects.jl:78` | `test_sigma_scale.jl` "option wiring" | none |
+| §2.2 current $R$ | `sigma_R`, `draw_R` | `src/sampler_functions.jl:378`, `src/effects.jl:88` | `test_sigma_scale.jl` "option wiring" | none |
 | §2.2 `r = :auto` | `auto_sigma_scale` | `src/simulation_utils.jl:237` | `test_auto_scale.jl` | none |
 | §2.3 restricted IW | `NobileWishart` | `src/misc_functions.jl:30` | `test_phase1_fixes.jl` "NobileWishart matches brute-force" | §2.3 |
 | §2.3 $(\boldsymbol\delta,\Omega)$ form | `sigma_delta_omega`, `RidgePrior` | `src/ridge_block.jl:38`, `:29` | `test_ridge_block.jl` "prior mapping" | §2.3 |
@@ -507,19 +518,20 @@ Line numbers are for commit `a45e3c7`. "Unit test" names the test set that cover
 | §3.10 per sweep | `collapsed_move!` | `src/collapsed_move.jl:241` | `test_collapsed_move.jl` "wiring" | none |
 | §3.11 hold length | `hold_sweeps`, `AUTO_HOLD` | `src/gibbsinput.jl:170`, `:156` | `test_burnin_hold.jl` | none |
 | §3.11 hold fit | `burnin_fit`, `set_burnin_fit!` | `src/dpm_marginal.jl:702`, `:731` | `test_burnin_hold.jl` "one-cluster fit" | none |
-| §3.11 warnings | `warn_adapting`, `warn_hold_adapt`, `warn_burn_adapt` | `src/dpm_init.jl:307`, `:326`, `src/effects.jl:203` | `test_burnin_hold.jl` "warnings" | none |
+| §3.11 warnings | `warn_adapting`, `warn_hold_adapt`, `warn_burn_adapt` | `src/dpm_init.jl:307`, `:326`, `src/effects.jl:261` | `test_burnin_hold.jl` "warnings" | none |
 | §3.12 initial state | `dpm_init` | `src/dpm_init.jl:27` | `testdpm_init.jl` | none |
 | §3.13 marginal sweep | `marginal_sweep!`, `dpm_marginal!` | `src/dpm_marginal.jl:622`, `:741` | `test_burnin_hold.jl` "held during sweeps" | none |
 | §3.13 gaussian sweep | `update_gaussian_params!` | `src/sampler_functions.jl:467` | `test_samplers.jl` | none |
 | §3.14 blocked | `update_blocked_labels!`, `compute_v`, `update_blocked_alpha!` | `src/sampler_functions.jl:571`, `:537`, `:638` | `test_phase1_followups.jl` | none |
 | §3.14 dpm, fmn | `sample_label!`, `sample_fmn_label!` | `src/sampler_functions.jl:134`, `:516` | `test_samplers.jl` (smoke) | none |
-| §4.1 TT, TUT | `te_point` | `src/effects.jl:40` | `test_effects.jl` "closed-form TT and TUT" | §4.1 |
-| §4.1 weights, $G_0$ draws | `draw_weights`, `draw_mixture` | `src/effects.jl:66`, `:87` | `test_effects.jl` "Dirichlet weights" | none |
-| §4.1 PATE, PATT, PATU | `effects` | `src/effects.jl:154` | `test_effects.jl` | §4.1 effects |
+| §4.1 TT, TUT | `te_point` | `src/effects.jl:50` | `test_effects.jl` "closed-form TT and TUT" | §4.1 |
+| §4.1 weights, $G_0$ draws | `draw_weights`, `draw_mixture` | `src/effects.jl:76`, `:97` | `test_effects.jl` "Dirichlet weights" | none |
+| §4.1 PATE, PATT, PATU | `effects`, `effects_targets` | `src/effects.jl:180`, `:191` | `test_effects.jl` | §4.1 effects |
+| §4.1 population target | `effects_targets` | `src/effects.jl:191` | `test_effects.jl` "moments with the parameters held fixed" | none |
 | §4.2 predictive gains | `rand_marginal`, `dpm_ate` | `src/dpm_marginal.jl:776`, `src/dpm_ppd.jl:244` | `test_samplers.jl` "PPD and ATE" | none |
 | §4.4 separated share | `separated_share` | `src/sampler_functions.jl:331` | `test_hierarchical.jl` "separated-units share" | none |
 | §4.4 R-hat, ESS | `rhat`, `ess_bulk`, `ess_mean` | `src/diagnostics.jl:62`, `:103`, `:111` | `test_diagnostics.jl` | none |
-| §4.4 partition | `partition_summary` | `src/effects.jl:255` | `test_effects.jl` "partition summaries" | none |
+| §4.4 partition | `partition_summary` | `src/effects.jl:321` | `test_effects.jl` "partition summaries" | none |
 | §5.1 forward simulator | `prior_draw` | `src/prior_predictive.jl:130` | `test_prior_predictive.jl` | §1-2 |
 | §5.2 gold standard | `obsdata_sampler` | `src/observed_data.jl:92` | `test_observed_data.jl` | none |
 
@@ -547,6 +559,7 @@ Line numbers are for commit `a45e3c7`. "Unit test" names the test set that cover
 - Poirier, D. J. & Tobias, J. L. (2003). On the predictive distributions of outcome gains in the presence of an unidentified parameter. *Journal of Business & Economic Statistics* 21(2), 258–268. doi:10.1198/073500103288618945
 - Robbins, H. & Monro, S. (1951). A stochastic approximation method. *Annals of Mathematical Statistics* 22(3), 400–407. doi:10.1214/aoms/1177729586
 - Roberts, G. O. & Rosenthal, J. S. (2009). Examples of adaptive MCMC. *Journal of Computational and Graphical Statistics* 18(2), 349–367. doi:10.1198/jcgs.2009.06134
+- Rubin, D. B. (1981). The Bayesian bootstrap. *Annals of Statistics* 9(1), 130–134. doi:10.1214/aos/1176345338
 - van Dyk, D. A. & Park, T. (2008). Partially collapsed Gibbs samplers. *Journal of the American Statistical Association* 103(482), 790–796. doi:10.1198/016214508000000409
 - Vehtari, A., Gelman, A., Simpson, D., Carpenter, B. & Bürkner, P.-C. (2021). Rank-normalization, folding, and localization: an improved $\widehat R$ for assessing convergence of MCMC (with discussion). *Bayesian Analysis* 16(2), 667–718. doi:10.1214/20-BA1221
 - Williamson, R. C. & Downs, T. (1990). Probabilistic arithmetic. I. Numerical methods for calculating convolutions and dependency bounds. *International Journal of Approximate Reasoning* 4(2), 89–158. doi:10.1016/0888-613X(90)90022-T

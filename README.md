@@ -110,6 +110,22 @@ of the outcome variance, the 95% interval covered the population PATT in 78–83
 or selection-on-gains data (`bench/coverage_tiers.md`), and in 91% on Gaussian data in an earlier
 study with shorter runs (`bench/phase6b.md`).
 
+If your question is about the population the units were drawn from, pass `target = :population`:
+
+```julia
+effs_pop = [effects(f.out, f.input; rng = f.rng, burn = burn, target = :population) for f in fits]
+effects_summary(effs_pop).patt.q   # 2.5%, 50% and 97.5% quantiles
+```
+
+Each draw then weights the units at random (the Bayesian bootstrap, Rubin 1981), which adds the
+sampling variation of the covariates to the `pate`, `patt` and `patu` intervals. `satt` and `satu`
+do not change. Keep the default when the question is about the units you have. The option assumes
+that the units were drawn independently from the population; it does not handle survey weights or
+clustered samples. Its coverage has not been checked with the package's samplers yet.
+
+Check R-hat and ESS on the default target. The random weights differ from draw to draw, so under
+`:population` R-hat is lower and the ESS higher although the chains mix no better.
+
 ### Diagnostics
 
 ```julia
@@ -272,7 +288,7 @@ burn-in hold, and is not covered by the coverage studies. Build its priors with
 | `InputParams(; kwargs...)` | Sampler settings. |
 | `dpm_init(raw, priors, params; rng)` | Initial state, input and empty output. |
 | `dpm!(state, input, out; rng)` | Runs M sweeps, or M more if the chain has run before. |
-| `effects(out, input; rng, burn)` | Per-draw PATE, PATT, PATU, SATT and SATU on the y scale. |
+| `effects(out, input; rng, burn, target)` | Per-draw PATE, PATT, PATU, SATT and SATU on the y scale. `target = :population` adds the sampling variation of the covariates. |
 | `effects_summary(effs)` | Mean, sd, quantiles, ESS and R-hat over one or more chains. |
 | `chain_diagnostics(outs, input; burn)` | R-hat and ESS for the ATE, k and α traces. |
 | `rhat(chains)`, `ess_bulk(chains)` | R-hat and ESS for any scalar traces, one vector per chain. |
@@ -375,6 +391,9 @@ cannot be continued. Rebuild the input with `dpm_init` from the same data, prior
 run it again. Saved `GibbsOut` draws without the input are not affected. Saves made between
 `c4d1ab7` and `a9de8c6`, when the field was an `Int64`, still load with their integer value, but
 a save holding `burnin_hold = :auto` cannot be read by an earlier version.
+
+`Effects` has had a field `target` since 2026-12-23 (`afeaacb`), so an `Effects` value saved
+before then may not load. Recompute it with `effects` from the saved output and input.
 
 Bench records. Records made before the move became the default (2026-12-03 for marginal,
 2026-12-04 for gaussian) ran without it. The scripts with fully pinned settings (`bench/coverage.jl` with `move=none`,
