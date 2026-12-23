@@ -13,10 +13,15 @@
 ##   TT(x, w)  = sum_j pi_j Phi_j [Delta_j + (s12_j - s13_j) phi_j / Phi_j] / sum_j pi_j Phi_j,
 ##   TUT(x, w) = sum_j pi_j (1 - Phi_j) [Delta_j - (s12_j - s13_j) phi_j / (1 - Phi_j)] / sum_j pi_j (1 - Phi_j),
 ##   PATT = TT averaged over the treated units' own (x, w); PATU = TUT over the untreated units'.
+## These averages give every unit the same weight in every draw (target = :conditional), so they
+## hold the sample's covariates fixed. With target = :population, each draw takes one vector
+## omega ~ Dirichlet(1, ..., 1) over the n units (the Bayesian bootstrap, Rubin 1981) and
+##   PATE = sum_i omega_i sum_j pi_j Delta_ij,
+##   PATT = sum_{d_i = 1} omega_i TT(x_i, w_i) / sum_{d_i = 1} omega_i; PATU likewise with TUT over d_i = 0.
 ## All on the original y scale (times sd(y) when the data were standardized). With saved latent
 ## draws, SATT and SATU average y1 - y0 (observed outcome, imputed counterfactual) over the treated
-## and untreated units. These are posterior draws of population and sample estimands: their
-## quantiles are credible intervals. Contrast rand_ppd / dpm_ate, which draw a new individual's
+## and untreated units; they do not depend on the target. The quantiles of all these draws are
+## credible intervals. Contrast rand_ppd / dpm_ate, which draw a new individual's
 ## gain (a predictive distribution that depends on sigma23).
 
 export Effects, effects, effects_summary, partition_summary
@@ -25,7 +30,9 @@ export Effects, effects, effects_summary, partition_summary
     Effects
 
 Per-draw treatment effects on the original y scale: `pate`, `patt`, `patu` (one value per saved
-draw used), and `satt`, `satu` (one per saved latent draw; empty without latent draws).
+draw used), and `satt`, `satu` (one per saved latent draw; empty without latent draws). `target`
+is the target they were computed for, `:conditional` or `:population` (see `effects`). The
+constructor without it gives `:conditional`.
 """
 struct Effects
     pate::Vector{Float64}
@@ -33,7 +40,10 @@ struct Effects
     patu::Vector{Float64}
     satt::Vector{Float64}
     satu::Vector{Float64}
+    target::Symbol
 end
+
+Effects(pate, patt, patu, satt, satu) = Effects(pate, patt, patu, satt, satu, :conditional)
 
 ## the mixture's TT and TUT at one unit (x, w), for components (beta, Sigma) with weights pi; on
 ## the model scale. kz, kx: lengths of gamma and of beta1 = beta0.
@@ -129,7 +139,7 @@ function draw_mixture(rng::AbstractRNG, out::GibbsOut, input::GibbsInput, s::Int
 end
 
 """
-    effects(out, input; rng, n_g0 = 20, burn = 0, weights = :dirichlet) -> Effects
+    effects(out, input; rng, n_g0 = 20, burn = 0, weights = :dirichlet, target = :conditional) -> Effects
 
 Per-draw, label-invariant treatment effects of a fitted model, on the original y scale, for the
 saved draws after the first `burn`:
@@ -138,6 +148,22 @@ saved draws after the first `burn`:
   units' own covariates;
 - `satt`, `satu` (when latent draws were saved, `latent_thin > 0`): the mean of y1 - y0 over the
   treated and untreated units, observed outcome against imputed counterfactual.
+
+`target` sets how `pate`, `patt` and `patu` treat the covariates. The default `:conditional` holds
+the sample's covariates fixed and gives every unit the same weight, as above. Use `:population`
+for effects in the population the units were drawn from. Each draw then takes random weights over
+the n units, Dirichlet(1, ..., 1) (the Bayesian bootstrap, Rubin 1981), and all three averages use
+them, renormalized over the treated for `patt` and over the untreated for `patu`. The posterior
+means stay the same up to Monte Carlo error, and the intervals add the sampling variation of the
+covariates. The weights assume units drawn independently from the population; survey weights and
+clustered samples are not handled. `patt` and `patu` use the realized treatment, not the model's
+P(d = 1 | x, w), so P(d = 1) PATT + P(d = 0) PATU = PATE does not hold draw by draw. `satt` and
+`satu` are the same under both targets.
+
+Check R-hat and ESS with `target = :conditional`. The population weights are independent across
+draws, so they lower R-hat and raise the ESS of a chain that mixes no better. For the same state of
+`rng` the mixture draws are the same under both targets. `:population` seeds a separate generator
+for its weights from `rng`, and afterwards advances `rng` by one more number.
 
 The weights pi of each draw are drawn as (pi_1..pi_k, pi_0) ~ Dir(n_1..n_k, alpha) for `marginal`
 and `dpm` (`weights = :mean` uses the Dirichlet mean instead), with pi_0 spread over `n_g0`
@@ -152,7 +178,18 @@ gives H = 500 for `marginal` with `slopes = :common` and `hierarchical = true`, 
 see `rand_ppd` and `dpm_ate`.
 """
 function effects(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.default_rng(), n_g0::Integer=20,
-                 burn::Integer=0, weights::Symbol=:dirichlet)
+                 burn::Integer=0, weights::Symbol=:dirichlet, target::Symbol=:conditional)
+    target in (:conditional, :population) ||
+        throw(ArgumentError("target must be :conditional or :population, got $target"))
+    e = effects_targets(out, input; rng=rng, n_g0=n_g0, burn=burn, weights=weights, population = target == :population)
+    return target == :population ? e.population : e.conditional
+end
+
+## the Effects of both targets from one pass over the saved draws (the same mixture draws, TT and
+## TUT values), as (conditional, population). With population = false the second is nothing and
+## rng is used for the mixture draws only. bench/coverage.jl calls this with targets=both.
+function effects_targets(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.default_rng(), n_g0::Integer=20,
+                         burn::Integer=0, weights::Symbol=:dirichlet, population::Bool=true)
     X, W = input.data.X, input.data.W
     kz, kx, n = input.dims.kz, input.dims.kx, input.dims.n
     sy = input.data.y.s[1]
@@ -166,20 +203,40 @@ function effects(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.defau
     warn_burn_adapt(out, input.params, burn)
     pate, patt, patu = zeros(length(keep)), zeros(length(keep)), zeros(length(keep))
     xbar = vec(mean(X, dims=1))
+    ## the unit weights of :population come from their own stream, so the mixture draws do not depend
+    ## on the target. om holds one draw's Exp(1) variables; om / sum(om) ~ Dirichlet(1, ..., 1).
+    wrng = population ? Xoshiro(rand(copy(rng), UInt64)) : nothing
+    om = zeros(population ? n : 0)
+    nw = population ? length(keep) : 0
+    pate_w, patt_w, patu_w = zeros(nw), zeros(nw), zeros(nw)
     for (t, s) in enumerate(keep)
         G0s = isassigned(out.out_r, s) && length(out.out_r[s]) == 2 ? NobileFactor(ps.rho .* draw_R(out, input, s)) : G0S
         betas, Sigmas, pis = draw_mixture(rng, out, input, s, D, G0s; n_g0=n_g0, weights=weights)
+        population && randexp!(wrng, om)
         pate[t] = sy * sum(pis[j] * dot(xbar, betas[j][kz+1:kz+kx] - betas[j][kz+kx+1:end]) for j in eachindex(pis))
-        at, au = 0.0, 0.0
+        at, au, at_w, au_w = 0.0, 0.0, 0.0, 0.0
         for i in tr
-            at += te_point(betas, Sigmas, pis, view(X, i, :), view(W, i, :), kz, kx)[1]
+            tt = te_point(betas, Sigmas, pis, view(X, i, :), view(W, i, :), kz, kx)[1]
+            at += tt
+            population && (at_w += om[i] * tt)
         end
         for i in un
-            au += te_point(betas, Sigmas, pis, view(X, i, :), view(W, i, :), kz, kx)[2]
+            tut = te_point(betas, Sigmas, pis, view(X, i, :), view(W, i, :), kz, kx)[2]
+            au += tut
+            population && (au_w += om[i] * tut)
         end
         patt[t] = sy * at / max(length(tr), 1)
         patu[t] = sy * au / max(length(un), 1)
+        if population
+            xw = X' * om ./ sum(om)
+            pate_w[t] = sy * sum(pis[j] * dot(xw, betas[j][kz+1:kz+kx] - betas[j][kz+kx+1:end]) for j in eachindex(pis))
+            patt_w[t] = isempty(tr) ? 0.0 : sy * at_w / sum(om[i] for i in tr)
+            patu_w[t] = isempty(un) ? 0.0 : sy * au_w / sum(om[i] for i in un)
+        end
     end
+    ## advance the caller's rng: gaussian, blocked and fmn draw nothing from it above, and the next
+    ## call with it (for another chain, say) must not get the same weights
+    population && rand(rng, UInt64)
     satt, satu = Float64[], Float64[]
     if out.latent_thin > 0
         lburn = burn * out.thin ÷ out.latent_thin   # the same share of the run
@@ -190,7 +247,8 @@ function effects(out::GibbsOut, input::GibbsInput; rng::AbstractRNG=Random.defau
             push!(satu, sy * mean(z.y1[i] - z.y0[i] for i in un))
         end
     end
-    return Effects(pate, patt, patu, satt, satu)
+    return (conditional = Effects(pate, patt, patu, satt, satu),
+            population = population ? Effects(pate_w, patt_w, patu_w, copy(satt), copy(satu), :population) : nothing)
 end
 
 ## Phase 6e: warn when the collapsed move is on and a kept draw comes from one of its adaptive
@@ -223,8 +281,16 @@ end
 Summary of each estimand over one or several chains (`effs` an `Effects` or a vector of them, one
 per chain): mean, sd, the quantiles in `probs`, bulk ESS, and the rank-normalized split R-hat
 (with two or more chains; NaN otherwise).
+
+All the chains must have the same target; otherwise it throws an `ArgumentError`. Judge
+convergence on effects computed with `target = :conditional`. Under `:population` the random unit
+weights are independent across draws, so R-hat falls and the ESS rises although the chains mix no
+better.
 """
 function effects_summary(effs::AbstractVector{Effects}; probs=(0.025, 0.5, 0.975))
+    targets = unique(e.target for e in effs)
+    length(targets) <= 1 ||
+        throw(ArgumentError("the chains have different targets ($(join(targets, ", "))): compute them all with one target"))
     function one(f)
         ch = [getfield(e, f) for e in effs if !isempty(getfield(e, f))]
         isempty(ch) && return nothing
