@@ -17,6 +17,52 @@ function short_run(model, sl; n=120, M=40, latent_thin=1, seed=3, ys=1.0, burnin
     return input, out
 end
 
+## effects() as it was before the `target` keyword (commit cba89e9), kept verbatim apart from the
+## CME. prefixes and the return value: the reference for target = :conditional
+function effects_before_target(out, input; rng, n_g0=20, burn=0, weights=:dirichlet)
+    X, W = input.data.X, input.data.W
+    kz, kx, n = input.dims.kz, input.dims.kx, input.dims.n
+    sy = input.data.y.s[1]
+    d = input.data.d
+    tr, un = findall(==(1), d), findall(==(0), d)
+    ps = input.priors.prior_theta.prior_Sigma
+    G0S = CME.NobileFactor(ps.rho .* ps.R)
+    D = input.params.model == "marginal" ? CME.DesignA(input) : nothing
+    S = length(out.out_dp)
+    keep = (burn + 1):S
+    CME.warn_burn_adapt(out, input.params, burn)
+    pate, patt, patu = zeros(length(keep)), zeros(length(keep)), zeros(length(keep))
+    xbar = vec(mean(X, dims=1))
+    for (t, s) in enumerate(keep)
+        G0s = isassigned(out.out_r, s) && length(out.out_r[s]) == 2 ? CME.NobileFactor(ps.rho .* CME.draw_R(out, input, s)) : G0S
+        betas, Sigmas, pis = CME.draw_mixture(rng, out, input, s, D, G0s; n_g0=n_g0, weights=weights)
+        pate[t] = sy * sum(pis[j] * dot(xbar, betas[j][kz+1:kz+kx] - betas[j][kz+kx+1:end]) for j in eachindex(pis))
+        at, au = 0.0, 0.0
+        for i in tr
+            at += CME.te_point(betas, Sigmas, pis, view(X, i, :), view(W, i, :), kz, kx)[1]
+        end
+        for i in un
+            au += CME.te_point(betas, Sigmas, pis, view(X, i, :), view(W, i, :), kz, kx)[2]
+        end
+        patt[t] = sy * at / max(length(tr), 1)
+        patu[t] = sy * au / max(length(un), 1)
+    end
+    satt, satu = Float64[], Float64[]
+    if out.latent_thin > 0
+        lburn = burn * out.thin ÷ out.latent_thin   # the same share of the run
+        for s in (lburn + 1):length(out.out_data)
+            isassigned(out.out_data, s) || continue
+            z = out.out_data[s]
+            push!(satt, sy * mean(z.y1[i] - z.y0[i] for i in tr))
+            push!(satu, sy * mean(z.y1[i] - z.y0[i] for i in un))
+        end
+    end
+    return (pate=pate, patt=patt, patu=patu, satt=satt, satu=satu)
+end
+
+const EFFECT_FIELDS = (:pate, :patt, :patu, :satt, :satu)
+same_effects(a, b) = all(getfield(a, f) == getfield(b, f) for f in EFFECT_FIELDS)
+
 @testset "Effects (Phase 5)" begin
 
 @testset "closed-form TT and TUT = Monte Carlo over the mixture" begin
@@ -137,6 +183,106 @@ end
     @test ps.binder ≈ L(ps.point)
     @test all(L(out.out_labels[s]) >= ps.binder - 1e-9 for s in 11:30)
     @test_throws ArgumentError CME.partition_summary(short_run("marginal", :common; M=5, latent_thin=0)[2])
+end
+
+@testset "target = :conditional is the old effects(), bit for bit" begin
+    for (model, sl) in (("marginal", :common), ("gaussian", :common), ("blocked", :cluster), ("dpm", :cluster), ("fmn", :cluster))
+        input, out = short_run(model, sl; M=20, latent_thin=2)
+        for kw in ((;), (burn=4, n_g0=3), (weights=:mean, n_g0=0))
+            r0, r1, r2 = Xoshiro(9), Xoshiro(9), Xoshiro(9)
+            e0 = effects_before_target(out, input; rng=r0, kw...)
+            e1 = CME.effects(out, input; rng=r1, kw...)
+            e2 = CME.effects(out, input; rng=r2, target=:conditional, kw...)
+            @test same_effects(e0, e1) && same_effects(e0, e2)
+            @test e1.target == e2.target == :conditional
+            @test r0 == r1 == r2
+        end
+    end
+end
+
+@testset "target = :population: moments with the parameters held fixed" begin
+    ## the last gaussian draw repeated T times: no mixture noise, so only the unit weights vary
+    T = 100_000
+    input, out = short_run("gaussian", :common; M=10, latent_thin=0, ys=5.0)
+    input.params.collapsed_move = :none   # no burn-in warning
+    th, dp = out.out_theta[end], out.out_dp[end]
+    out.out_theta, out.out_dp, out.out_r = fill(th, T), fill(dp, T), Vector{Vector{Float64}}(undef, T)
+    c = CME.effects(out, input; rng=Xoshiro(1))
+    e = CME.effects(out, input; rng=Xoshiro(1), target=:population)
+    @test e.target == :population
+    sy = input.data.y.s[1]
+    @test abs(sy - 1) > 0.1
+    X, W, d, n = input.data.X, input.data.W, input.data.d, input.dims.n
+    kz, kx = input.dims.kz, input.dims.kx
+    b, S = th[1].beta, th[1].Sigma
+    Delta = sy .* (X * (b[kz+1:kz+kx] - b[kz+kx+1:end]))
+    te = [CME.te_point([b], [S], [1.0], X[i, :], W[i, :], kz, kx) for i in 1:n]
+    tr, un = findall(==(1), d), findall(==(0), d)
+    TT, TUT = sy .* first.(te[tr]), sy .* last.(te[un])
+    pvar(x) = mean((x .- mean(x)) .^ 2)
+    pcov(x, y) = mean((x .- mean(x)) .* (y .- mean(y)))
+    ## tolerance 4 Monte Carlo standard errors, T = 100,000 draws
+    near(x, target) = abs(mean(x) - target) < 4 * std(x) / sqrt(T)
+    for (f, v) in ((:pate, Delta), (:patt, TT), (:patu, TUT))
+        x = getfield(e, f)
+        @test all(getfield(c, f) .≈ mean(v))
+        @test near(x, mean(v))
+        @test near((x .- mean(v)) .^ 2, pvar(v) / (length(v) + 1))
+    end
+    ## the covariances fail if the estimands use separate weights (they would be 0)
+    for (x, g, v) in ((e.patt, tr, TT), (e.patu, un, TUT))
+        m = length(g)
+        @test near((e.pate .- mean(Delta)) .* (x .- mean(v)), m / n * pcov(Delta[g], v) / (m + 1))
+    end
+end
+
+@testset "target = :population advances rng: the next call has other weights" begin
+    input, out = short_run("gaussian", :common; M=20)
+    rng = Xoshiro(4)
+    e1 = CME.effects(out, input; rng=rng, target=:population)
+    e2 = CME.effects(out, input; rng=rng, target=:population)
+    @test all(getfield(e1, f) != getfield(e2, f) for f in (:pate, :patt, :patu))
+    seed_global!()
+    g1 = CME.effects(out, input; target=:population)
+    g2 = CME.effects(out, input; target=:population)
+    @test all(getfield(g1, f) != getfield(g2, f) for f in (:pate, :patt, :patu))
+end
+
+@testset "both targets: same mixture draws, same SATT and SATU, one pass = two calls" begin
+    for (model, sl) in (("marginal", :common), ("gaussian", :common))
+        input, out = short_run(model, sl; M=30)
+        r1, r2, r3 = Xoshiro(6), Xoshiro(6), Xoshiro(6)
+        c = CME.effects(out, input; rng=r1, burn=5)
+        p = CME.effects(out, input; rng=r2, burn=5, target=:population)
+        both = CME.effects_targets(out, input; rng=r3, burn=5)
+        @test same_effects(both.conditional, c) && both.conditional.target == :conditional
+        @test same_effects(both.population, p) && both.population.target == :population
+        @test p.satt == c.satt && p.satu == c.satu && !isempty(p.satt)
+        @test length(p.pate) == 25 && all(x -> all(isfinite, x), (p.pate, p.patt, p.patu))
+        @test all(getfield(p, f) != getfield(c, f) for f in (:pate, :patt, :patu))
+        ## the mixture draws took the same numbers from rng; :population then takes one more
+        rand(r1, UInt64)
+        @test r1 == r2 == r3
+    end
+end
+
+@testset "targets: empty groups, errors, the five-argument constructor" begin
+    input, out = short_run("gaussian", :common; M=10, latent_thin=0)
+    for dval in (0, 1)
+        input.data.d .= dval
+        both = CME.effects_targets(out, input; rng=Xoshiro(1))
+        for e in both
+            empty, full = dval == 0 ? (e.patt, e.patu) : (e.patu, e.patt)
+            @test all(==(0), empty) && all(isfinite, full) && all(!=(0), full)
+        end
+    end
+    @test_throws ArgumentError CME.effects(out, input; target=:sample)
+    v = collect(1.0:10.0)
+    e5 = CME.Effects(v, v, v, Float64[], Float64[])
+    @test e5.target == :conditional
+    p = CME.Effects(v, v, v, Float64[], Float64[], :population)
+    @test_throws ArgumentError CME.effects_summary([e5, p])
+    @test CME.effects_summary([p, p]).pate.mean == CME.effects_summary([e5, e5]).pate.mean
 end
 
 end # Phase 5
