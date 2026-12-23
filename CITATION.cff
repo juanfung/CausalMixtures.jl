@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "CausalMixtures.jl: Bayesian nonparametric causal inference with Dirichlet process mixtures"
+authors:
+  - family-names: Fung
+    given-names: Juan F.
+version: 0.2.0
+license: MIT
+repository-code: "https://github.com/juanfung/CausalMixtures.jl"
+references:
+  - type: article
+    title: "Do dropouts suffer from dropping out? Estimation and prediction of outcome gains in generalized selection models"
+    authors:
+      - family-names: Li
+        given-names: Mingliang
+      - family-names: Poirier
+        given-names: Dale J.
+      - family-names: Tobias
+        given-names: Justin L.
+    journal: "Journal of Applied Econometrics"
+    volume: 19
+    start: 203
+    end: 225
+    year: 2004
+    doi: 10.1002/jae.731
