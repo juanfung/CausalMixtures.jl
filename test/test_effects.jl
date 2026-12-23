@@ -236,6 +236,20 @@ end
     end
 end
 
+@testset "target = :population: the mean over several components" begin
+    ## one fmn draw with several occupied components repeated T times: its weights n_j / n are fixed
+    T = 20_000
+    input, out = short_run("fmn", :cluster; M=20, latent_thin=0, ys=5.0)
+    s = findlast(dp -> count(>(0), dp.njs) > 1, out.out_dp)
+    @test s !== nothing
+    out.out_theta, out.out_dp, out.out_r = fill(out.out_theta[s], T), fill(out.out_dp[s], T), Vector{Vector{Float64}}(undef, T)
+    both = CME.effects_targets(out, input; rng=Xoshiro(1))
+    for f in (:pate, :patt, :patu)
+        x = getfield(both.population, f)
+        @test abs(mean(x) - getfield(both.conditional, f)[1]) < 4 * std(x) / sqrt(T)
+    end
+end
+
 @testset "target = :population advances rng: the next call has other weights" begin
     input, out = short_run("gaussian", :common; M=20)
     rng = Xoshiro(4)

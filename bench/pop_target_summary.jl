@@ -1,7 +1,9 @@
 # bench/pop_target_summary.jl -- summary of the confirming run of the population target
 # (bench/pop_target_run.sh), with the rules of docs/briefs/population_target_brief.md ("Rules, stated
 # before the run"). Written before the run and tried on a smoke run.
-#   julia --project=. bench/pop_target_summary.jl bench/pop_target.csv
+#   julia --project=. bench/pop_target_summary.jl bench/pop_target.csv [reps=60]
+# reps is the planned number of replications per cell. If any cell has another number, the summary
+# says so above the primary measure and names the missing replications: they may not be missing at random.
 # Reads <base>.csv and <base>.shard<i>.csv, which bench/coverage.jl must have written with
 # targets=both. All coverage is of the population truth.
 #
@@ -16,6 +18,7 @@
 #   two converged replications.
 using Statistics, Printf
 
+const PLANNED = parse(Int, get(Dict(split(a, "=")[1] => split(a, "=")[2] for a in ARGS[2:end]), "reps", "60"))
 const ESTS = ("pate", "patt", "patu")
 const TARGETS = ("conditional", "population")
 const SETTINGS = ("n", "r2", "iv", "prior", "diagnostic", "move", "hold", "M", "thin", "seed0")
@@ -82,6 +85,14 @@ println("Settings: ", join(["$c = $v" for (c, v) in zip(SETTINGS, first(settings
 println("Replications: ", join(["$(length(repsof(c))) `:$c`" for c in cells], ", "), ".")
 nincomplete == 0 || println("\n**$nincomplete replications without all three estimand rows are left out.**")
 cells == CELLORDER || println("\n**The run does not have the brief's three cells.**")
+gaps = [(c, setdiff(1:PLANNED, last.(repsof(c))), setdiff(last.(repsof(c)), 1:PLANNED)) for c in CELLORDER]
+if any(g -> !isempty(g[2]) || !isempty(g[3]), gaps)
+    println("\n**Incomplete or not as planned ($PLANNED replications per cell). The results below are provisional.**\n")
+    for (c, miss, extra) in gaps
+        isempty(miss) || println("- `:$c`: missing replications ", join(miss, ", "), ".")
+        isempty(extra) || println("- `:$c`: replications beyond the plan ", join(extra, ", "), ".")
+    end
+end
 
 println("\n## Primary measure: PATT coverage, pooled over the cells\n")
 S = length(allreps)

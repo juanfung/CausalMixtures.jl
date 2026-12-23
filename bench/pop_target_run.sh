@@ -16,8 +16,9 @@
 #
 # Refuses to start with modified tracked files (so the CSVs come from a committed harness; untracked
 # files, such as the CSVs of an earlier launch, are allowed), and while another launch holds the
-# lock bench/logs/pop_target.lock (removed on exit; after a hard kill of the launcher, remove it by
-# hand once no coverage.jl is running). Resumable: rerun the same command with the same K and REPS
+# lock bench/logs/pop_target.lock. The lock is removed at the end of a launch. It stays when the
+# launcher is stopped or killed, because its coverage.jl processes may keep running: stop them or let
+# them finish, then remove it by hand. Resumable: rerun the same command with the same K and REPS
 # (finished (cell, rep) pairs are skipped; bench/coverage.jl repairs a shard file's partial lines).
 # Each launch writes a marker into every shard log. At the end the FAILED lines, the crashed harness
 # calls (non-zero exit) and the warnings (all, and the effects burn-in ones) after the marker are
@@ -31,7 +32,7 @@ mkdir -p bench/logs
 LOCK=bench/logs/pop_target.lock
 mkdir "$LOCK" 2>/dev/null || { echo "another launch holds $LOCK; stopping" >&2; exit 1; }
 trap 'rmdir "$LOCK"' EXIT
-trap 'exit 1' INT TERM HUP
+trap 'trap - EXIT; echo "launcher stopped; its coverage.jl processes may still run, so $LOCK stays" >&2; exit 1' INT TERM HUP
 K=${K:-8}
 REPS=${REPS:-60}
 OUT=${OUT:-bench/pop_target.csv}
@@ -71,6 +72,6 @@ NW=$(count 'Warning')
 NE=$(count 'Warning: effects')
 echo "$(date '+%F %T') done; $NF failed tasks, $NC crashed harness calls, $NE effects burn-in warnings, $NW warnings in all (e.g. the separated-units warning) in this launch (bench/logs/${NAME}_shard*.log)"
 S="${OUT%.csv}_summary.md"
-julia --project=. bench/pop_target_summary.jl "$OUT" > "$S" 2> "bench/logs/${NAME}_summary.err" &&
+julia --project=. bench/pop_target_summary.jl "$OUT" reps=$REPS > "$S" 2> "bench/logs/${NAME}_summary.err" &&
     echo "$(date '+%F %T') summary $S" || echo "$(date '+%F %T') summary of $OUT FAILED (bench/logs/${NAME}_summary.err)"
 touch "bench/logs/${NAME}.done"

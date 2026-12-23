@@ -145,7 +145,7 @@ se = sqrt(0.95 * 0.05 / S).
   | 0.95 | 0.97 | 0.91 |
   | 0.92 | 0.80 | 0.51 |
   | 0.90 | 0.61 | 0.22 |
-  | 0.85 | 0.19 | 0.01 |
+  | 0.85 | 0.18 | 0.01 |
 
 - **A flagged cell under `:population`:** compute the median half-width over the sd of the error, over
   all replications and over the converged ones. If |mean bias| is more than half the median
