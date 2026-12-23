@@ -1,0 +1,29 @@
+# Population target harness: identity check (docs/briefs/population_target_brief.md, "Files and scripts")
+# bench/coverage.jl with targets=both at commit 962bd87, one replication of a tier 2 cell with the
+# tiers' seed (20261126, the default). The conditional columns must equal the recorded ones, except secs.
+# Run 2026-12-23 with Julia 1.12.0; Manifest.toml copied from the main checkout.
+#
+# OPENBLAS_NUM_THREADS=1 julia --project=. -t 1 bench/coverage.jl scenario=roy n=2000 r2=0.95 iv=1 prior=hier \
+#     diagnostic=true reps=1 chains=4 M=12000 draws=2000 n_g0=5 move=all hold=auto defaults=true targets=both \
+#     out=bench/logs/identity_roy.csv
+# julia --project=. bench/coverage_tiers_check.jl bench/logs/identity_roy bench/cov_t2_misspec
+A = bench/logs/identity_roy.csv
+B = bench/cov_t2_misspec.shard1.csv, bench/cov_t2_misspec.shard2.csv, bench/cov_t2_misspec.shard3.csv, bench/cov_t2_misspec.shard4.csv, bench/cov_t2_misspec.shard5.csv, bench/cov_t2_misspec.shard6.csv, bench/cov_t2_misspec.shard7.csv, bench/cov_t2_misspec.shard8.csv
+compared columns (38): scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,width,pop_truth,sample_truth,cover_pop,cover_sample,bias_pop,bias_sample,rhat,ess_bulk,sep_share,k_mean,r1,r0,first_stage_F,k5_mean,r1_post,r0_post,r1_data,r0_data,move,hold,M,thin,chain_means,chain_sds,chain_sep
+only in A: seed0,pop_mean,pop_lo,pop_hi,pop_rhat,pop_ess
+only in B: none
+match  roy|2000|0.95|1.0|hier|true rep 1 pate (secs A 220.0, B 535.7)
+match  roy|2000|0.95|1.0|hier|true rep 1 patt (secs A 220.0, B 535.7)
+match  roy|2000|0.95|1.0|hier|true rep 1 patu (secs A 220.0, B 535.7)
+PASS: 3 rows identical in all compared columns
+
+## Log
+coverage: 1 cells x 1 reps; 1 to run on 1 threads -> bench/logs/identity_roy.csv (M = 12000, thin = 6, move = all, hold = auto, defaults = true, targets = both)
+done roy|2000|0.95|1.0|hier|true rep 1 (220 s)
+coverage: finished
+
+## Rows (bench/logs is not committed)
+scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,width,pop_truth,sample_truth,cover_pop,cover_sample,bias_pop,bias_sample,rhat,ess_bulk,sep_share,k_mean,r1,r0,first_stage_F,secs,k5_mean,r1_post,r0_post,r1_data,r0_data,move,hold,M,thin,chain_means,chain_sds,chain_sep,seed0,pop_mean,pop_lo,pop_hi,pop_rhat,pop_ess
+roy,2000,0.95,1.0,hier,true,1,596123098,pate,0.512144,0.492349,0.532945,0.040596,0.499955,0.500343,1,1,0.012189,0.011801,1.0040,867.1,0.0001,1.185,0.1530,0.1530,262.1,220.0,1.002,0.0355,0.0146,0.0173,0.0100,all,auto,12000,6,0.512365;0.513109;0.511736;0.511365,0.010552;0.010577;0.009909;0.010822,0.0001;0.0001;0.0001;0.0001,20261126,0.512201,0.490386,0.535156,1.0041,1002.3
+roy,2000,0.95,1.0,hier,true,1,596123098,patt,0.643925,0.627553,0.659480,0.031927,0.645367,0.636503,1,1,-0.001442,0.007422,1.0031,1456.3,0.0001,1.185,0.1530,0.1530,262.1,220.0,1.002,0.0355,0.0146,0.0173,0.0100,all,auto,12000,6,0.644076;0.643885;0.643458;0.644282,0.007948;0.008172;0.008527;0.008162,0.0001;0.0001;0.0001;0.0001,20261126,0.644020,0.623902,0.664700,1.0024,2070.5
+roy,2000,0.95,1.0,hier,true,1,596123098,patu,0.412096,0.380134,0.445162,0.065029,0.391399,0.396785,1,1,0.020696,0.015311,1.0034,725.7,0.0001,1.185,0.1530,0.1530,262.1,220.0,1.002,0.0355,0.0146,0.0173,0.0100,all,auto,12000,6,0.412402;0.413779;0.411663;0.410539,0.016526;0.016646;0.015987;0.017397,0.0001;0.0001;0.0001;0.0001,20261126,0.412126,0.378804,0.446450,1.0033,770.2
