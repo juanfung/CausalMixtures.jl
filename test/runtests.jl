@@ -34,13 +34,11 @@ result = @testset "CausalMixtures.jl Tests" begin
     include("integration/test_hedonic_model.jl")
 end
 
-# Print summary display (simple for julia 1.0 since no failed field in result)
+# Print summary display. A failing outer @testset throws before this point, so
+# reaching it means every test passed (or is marked broken). Julia 1.13 changed
+# the type of the internal `anynonpass` field, so it is no longer read here.
 println("\n🎯 TEST RESULTS")
 println("="^50)
-if result.anynonpass
-    println("❌ Some tests failed")
-else
-    println("🎉 ALL TESTS PASSED!")
-end
+println("🎉 ALL TESTS PASSED!")
 println("📊 Test object: $result")
 println("="^50)
