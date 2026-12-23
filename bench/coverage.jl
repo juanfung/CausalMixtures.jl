@@ -28,12 +28,16 @@
 #   defaults=false (true: the fit a user gets from the README, InputParams(M = M, thin = thin,
 #   verbose = false) in keyword form, everything else default; needs prior=hier move=all hold=auto
 #   on the command line, else an error, so the CSV columns describe what ran)
+#   targets=conditional (both: also the population target of effects(), from the same fits and the
+#   same pass over the draws. Each row then gets the columns seed0,pop_mean,pop_lo,pop_hi,pop_rhat,
+#   pop_ess at the end; the other columns stay as they are. One file set holds one targets value and,
+#   under both, one seed0: a run with another value stops with an error.)
 #   offset=0 (shift of the shard round robin: task k goes to shard ((k - 1 + offset) mod K) + 1.
 #   A run script that calls this harness several times on the same K processes passes the number
 #   of tasks of the earlier calls, so the tasks of all calls are dealt out as one list. It does not
 #   change seeds or results.)
 # Cells are keyed by cellkey (scenario|n|r2|iv|prior|diagnostic) and the seed formula
-# below; neither depends on move, hold, M, thin, defaults or offset (tier 1b reuses tier 1's seeds).
+# below; neither depends on move, hold, M, thin, defaults, targets or offset (tier 1b reuses tier 1's seeds).
 # Each replication's data and chains are seeded from hash((cell, rep, seed)), so results do not
 # depend on the thread schedule.
 # Columns after r0_data (Phase 6e on): move, hold, M, thin, then per chain (";"-joined, chain 1
@@ -69,6 +73,8 @@ hold in ("0", "auto") || error("hold must be 0 or auto, got $hold")
 defaults = parse(Bool, get(ARGD, "defaults", "false"))
 defaults && !(priors == ["hier"] && move == :all && hold == "auto") &&
     error("defaults=true needs prior=hier move=all hold=auto on the command line (got prior=$(join(priors, ",")) move=$move hold=$hold)")
+targets = get(ARGD, "targets", "conditional")
+targets in ("conditional", "both") || error("targets must be conditional or both, got $targets")
 const CADAPT = 1000   # collapsed_adapt (the InputParams default)
 
 ## the run's InputParams for prior pr. defaults=true: the README's call, checked against the
@@ -96,9 +102,10 @@ end
 base = replace(outfile, r"\.csv$" => "")
 nshard > 1 && (outfile = "$(base).shard$(shard).csv")
 
-const HEADER = "scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,width,pop_truth,sample_truth," *
+const BASE_HEADER = "scenario,n,r2,iv,prior,diagnostic,rep,seed,estimand,mean,lo,hi,width,pop_truth,sample_truth," *
                "cover_pop,cover_sample,bias_pop,bias_sample,rhat,ess_bulk,sep_share,k_mean,r1,r0,first_stage_F,secs," *
                "k5_mean,r1_post,r0_post,r1_data,r0_data,move,hold,M,thin,chain_means,chain_sds,chain_sep"
+const HEADER = BASE_HEADER * (targets == "both" ? ",seed0,pop_mean,pop_lo,pop_hi,pop_rhat,pop_ess" : "")
 
 cells = [(sc, n, r2, iv, pr) for sc in scenarios for n in ns for r2 in r2s for iv in ivs for pr in priors]
 cellkey(c) = join(string.(c), "|") * "|$diagnostic"
@@ -106,12 +113,13 @@ cellkey(c) = join(string.(c), "|") * "|$diagnostic"
 ## repair this process's own out file after a hard kill (it is the only writer of it: one shard, one
 ## file): a last line without "\n" is partial and is dropped, and so are lines whose field count is not
 ## the header's and the lines of any (cell, rep) left without all three estimand rows (rerun below).
-## A header cut short (killed while writing it) is rewritten.
+## A header cut short (killed while writing it) is rewritten; the complete header of a
+## targets=conditional file is not taken for a cut-short one under targets=both.
 pairkey(fl) = (join(fl[1:6], "|"), fl[7])
 if isfile(outfile) && filesize(outfile) > 0
     ls = readlines(outfile)
     partial = open(io -> (seekend(io); skip(io, -1); read(io, UInt8)), outfile) != UInt8('\n')
-    if ls[1] != HEADER && startswith(HEADER, ls[1]) && length(ls) == 1
+    if ls[1] != HEADER && startswith(HEADER, ls[1]) && length(ls) == 1 && (partial || ls[1] != BASE_HEADER)
         open(io -> println(io, HEADER), outfile, "w")
         println("repaired $outfile: header written in full")
     elseif ls[1] == HEADER
@@ -132,8 +140,9 @@ end
 ## finished (cell, rep) pairs from every file of this run (the base file and its shards): pairs with
 ## all three estimand rows. A file set holds one move, one hold, one M and one thin: rows of a file
 ## whose header has no `move` column (before Phase 6e) are move none, rows without `hold` are hold 0,
-## files without `M` and `thin` (tier-1 era) are not checked for them. A run with another value is an
-## error, and so is an append to an out file with another header. Lines whose field count is not their
+## files without `M` and `thin` (tier-1 era) are not checked for them. It also holds one targets value
+## (both when the header has `pop_mean`) and, where the `seed0` column exists, one seed0. A run with
+## another value is an error, and so is an append to an out file with another header. Lines whose field count is not their
 ## file header's (partial lines) are skipped.
 done = Set{Tuple{String,Int}}()
 nrows = Dict{Tuple{String,Int},Int}()
@@ -144,8 +153,9 @@ for f in readdir(isempty(dir) ? "." : dir; join=true)
     isempty(ls) && continue
     h = split(ls[1], ",")
     f == outfile && ls[1] != HEADER &&
-        error("$f has another header (written by an older bench/coverage.jl): write this run to a new out=")
-    mi, hi, Mi, ti = (findfirst(==(nm), h) for nm in ("move", "hold", "M", "thin"))
+        error("$f has another header (written by an older bench/coverage.jl or with another targets=): write this run to a new out=")
+    mi, hi, Mi, ti, si = (findfirst(==(nm), h) for nm in ("move", "hold", "M", "thin", "seed0"))
+    tg = "pop_mean" in h ? "both" : "conditional"
     for line in ls[2:end]
         fl = split(line, ",")
         length(fl) == length(h) || continue
@@ -155,6 +165,8 @@ for f in readdir(isempty(dir) ? "." : dir; join=true)
         hd == hold || error("$f holds hold=$hd rows, this run is hold=$hold: use another out=")
         Mi === nothing || fl[Mi] == string(M) || error("$f holds M=$(fl[Mi]) rows, this run is M=$M: use another out=")
         ti === nothing || fl[ti] == string(thin) || error("$f holds thin=$(fl[ti]) rows, this run is thin=$thin: use another out=")
+        tg == targets || error("$f holds targets=$tg rows, this run is targets=$targets: use another out=")
+        si === nothing || fl[si] == string(seed0) || error("$f holds seed0=$(fl[si]) rows, this run is seed=$seed0: use another out=")
         k = (join(fl[1:6], "|"), parse(Int, fl[7]))
         nrows[k] = get(nrows, k, 0) + 1
         nrows[k] >= 3 && push!(done, k)
@@ -164,7 +176,7 @@ isfile(outfile) || open(io -> println(io, HEADER), outfile, "w")
 alltasks = [(c, r) for c in cells for r in 1:reps]
 tasks = [t for (k, t) in enumerate(alltasks) if (k - 1 + offset) % nshard == shard - 1 && !((cellkey(t[1]), t[2]) in done)]
 println("coverage: $(length(cells)) cells x $reps reps; $(length(tasks)) to run on $(Threads.nthreads()) threads -> $outfile ",
-        "(M = $M, thin = $thin, move = $move, hold = $hold, defaults = $defaults)")
+        "(M = $M, thin = $thin, move = $move, hold = $hold, defaults = $defaults, targets = $targets)")
 flush(stdout)
 
 ## fill the simulator's caches (population truth per DGP) before threading
@@ -186,6 +198,7 @@ function run_rep(c, rep)
         raw = CM.RawData(s.formulas.formula_y, s.formulas.formula_d, s.df)
         priors_ = pr == "auto" ? setup_default_priors(raw; r=:auto) : setup_default_priors(raw)
         R = priors_.prior_theta.prior_Sigma.R
+        peffs = CM.Effects[]   # targets=both: the population target
         effs, seps, ks, k5s, rp = CM.Effects[], Float64[], Float64[], Float64[], Vector{Float64}[]
         chsep = Float64[]
         rdata = auto_sigma_scale(raw).r
@@ -195,7 +208,12 @@ function run_rep(c, rep)
             _, input, out = CM.dpm!(CM.dpm_init(raw, priors_, p; rng=crng)...; rng=crng)
             b = burnin(length(out.out_dp), out.thin)   # drops the adaptive sweeps with a move
             b * out.thin >= CM.hold_sweeps(p) || error("burn-in $b x thin $(out.thin) < hold $(CM.hold_sweeps(p))")
-            push!(effs, CM.effects(out, input; rng=crng, burn=b, n_g0=n_g0))
+            if targets == "both"
+                eb = CM.effects_targets(out, input; rng=crng, burn=b, n_g0=n_g0)
+                push!(effs, eb.conditional); push!(peffs, eb.population)
+            else
+                push!(effs, CM.effects(out, input; rng=crng, burn=b, n_g0=n_g0))
+            end
             sp = out.out_sep[(b + 1):end]
             append!(seps, sp); push!(chsep, mean(sp))
             append!(ks, [count(>(0), dp.njs) for dp in out.out_dp[(b + 1):end]])
@@ -203,6 +221,7 @@ function run_rep(c, rep)
             pr == "hier" && append!(rp, out.out_r[(b + 1):end])
         end
         e = CM.effects_summary(effs)
+        pe = targets == "both" ? CM.effects_summary(peffs) : nothing
     end
     rows = String[]
     for (est, ptruth, struth) in ((:pate, s.truth.population.pate, s.truth.sample.ate),
@@ -210,6 +229,8 @@ function run_rep(c, rep)
                                   (:patu, s.truth.population.patu, s.truth.sample.atu))
         v = getfield(e, est)
         lo, hi = v.q[1], v.q[3]
+        pv = pe === nothing ? nothing : getfield(pe, est)
+        popcols = pv === nothing ? Any[] : Any[seed0, f6(pv.mean), f6(pv.q[1]), f6(pv.q[3]), f4(pv.rhat), @sprintf("%.1f", pv.ess_bulk)]
         push!(rows, join(Any[sc, n, r2, iv, pr, diagnostic, rep, seed, est,
                              f6(v.mean), f6(lo), f6(hi), f6(hi - lo),
                              f6(ptruth), f6(struth), Int(lo < ptruth < hi), Int(lo < struth < hi),
@@ -222,7 +243,7 @@ function run_rep(c, rep)
                              isempty(rp) ? "NaN" : f4(mean(x[2] for x in rp)),
                              f4(rdata[1]), f4(rdata[2]), move, hold, M, thin,
                              jn([mean(getfield(x, est)) for x in effs], f6), jn([std(getfield(x, est)) for x in effs], f6),
-                             jn(chsep, f4)], ","))
+                             jn(chsep, f4), popcols...], ","))
     end
     lock(LOCK) do
         open(outfile, "a") do io
