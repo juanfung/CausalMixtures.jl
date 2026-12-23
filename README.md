@@ -85,7 +85,24 @@ println("95% CI: $(round.(quantile(tes.ate, [0.025, 0.975]), digits=3))")
 |---------|--------|-------------|
 | `"blocked"` | ✅ **Reliable** | Default choice, stable |
 | `"dpm"` | ✅ **Reliable** | More flexible, research use |
-| `"marginal"` | ⚠️ **Deprecated** | Do not use; to be replaced by the Design A sampler (`docs/implementation_plan.md`) |
+| `"marginal"` | ⚠️ **Deprecated** | Do not use; a replacement is in development on the `sampler-rewrite` branch |
+
+## Common Issues & Solutions
+
+**Wrong ATE sign/magnitude:**
+- Check treatment coding (1=treated, 0=control)
+- Verify formula specifications
+- Try different sampler
+
+**High variance in results:**
+- Increase MCMC iterations (`M`)
+- Check for convergence issues
+- Consider different priors
+
+**Sampler errors:**
+- Use `"blocked"` instead of `"marginal"`
+- Check data format (no missing values)
+- Verify ktot matches model parameters
 
 ## Testing
 
@@ -137,4 +154,3 @@ include("test/integration/test_hedonic_model.jl")
 - **Integration tests prove blocked/dpm work reliably** 
 - **ktot = length of parameter vector** (gamma + beta_1 + beta_0)
 - **PPD matrix is (3 × M)**: [selection, treated outcome, control outcome]
-=======

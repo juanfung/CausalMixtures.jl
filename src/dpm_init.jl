@@ -99,7 +99,7 @@ function dpm_init(data::RawData, priors::InputPriors, params::InputParams; xmats
     if model == "marginal"
         @warn "model = \"marginal\" is deprecated: its new-component step is biased and its PPD and " *
               "alpha update do not match the model it runs. It will be replaced by the Design A sampler " *
-              "(docs/implementation_plan.md). Use \"blocked\" or \"dpm\" meanwhile."
+              "(on the sampler-rewrite branch). Use \"blocked\" or \"dpm\" meanwhile."
     end
     
     ## collect all inputs

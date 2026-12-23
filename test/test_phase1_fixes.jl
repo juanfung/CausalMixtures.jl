@@ -1,5 +1,5 @@
 # test/test_phase1_fixes.jl -- one testset per Phase 1 correctness fix
-# (docs/implementation_plan.md, section 03).
+# (the Phase 1 list in docs/implementation_plan.md on the sampler-rewrite branch).
 using Test, CausalMixtures, LinearAlgebra, Random, Statistics, StatsModels, Distributions
 isdefined(Main, :TestHelpers) || include("TestHelpers.jl")
 using .TestHelpers
